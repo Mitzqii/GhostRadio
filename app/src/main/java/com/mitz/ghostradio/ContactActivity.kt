@@ -127,7 +127,7 @@ class ContactActivity : Activity() {
         col.addView(chance, LinearLayout.LayoutParams(-1, dp(44)))
         updateChance()
 
-        section(col, "Profundidade", "Quanto ela pensa antes de responder (vale pro Groq). Automático capricha só quando a cena pede. Segurar o botão de enviar sempre capricha.")
+        section(col, "Profundidade", "Quanto ela pensa antes de responder. Médio é rápido e solto; Alto é mais esperto e mais lento. Automático capricha só quando a cena pede. Segurar o botão de enviar sempre capricha.")
         depth = Chips(this, t, listOf("0" to "Médio", "1" to "Alto", "2" to "Automático"), c.depth.toString())
         col.addView(depth.view)
 

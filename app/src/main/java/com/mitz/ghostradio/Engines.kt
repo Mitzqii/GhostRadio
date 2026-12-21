@@ -30,7 +30,7 @@ object Engines {
         high: Boolean = false, maxTokens: Int? = null,
     ): Reply = try {
         if (engine == GROQ) groq(prefs, system, turns, high, maxTokens)
-        else gemini(prefs, system, turns, maxTokens)
+        else gemini(prefs, system, turns, high, maxTokens)
     } catch (e: java.net.SocketTimeoutException) {
         // Demorou demais pra responder: quase sempre é servidor sobrecarregado.
         Reply.Busy(5, overloaded = true)
@@ -42,7 +42,7 @@ object Engines {
 
     // ---------------- Gemini ----------------
 
-    private fun gemini(prefs: Prefs, system: String, turns: List<Turn>, maxTokens: Int?): Reply {
+    private fun gemini(prefs: Prefs, system: String, turns: List<Turn>, high: Boolean, maxTokens: Int?): Reply {
         val model = prefs.geminiModel.ifBlank { "gemini-4-hydrogen" }
         val contents = JSONArray()
         // O Gemini quer a conversa começando pelo usuário e alternando os papéis.
@@ -52,17 +52,25 @@ object Engines {
         }
         merged.forEach { contents.put(part(if (it.role == "user") "user" else "model", it.text)) }
 
-        val body = JSONObject()
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
-            .put("contents", contents)
-            .put("generationConfig", JSONObject()
+        fun body(withThinking: Boolean): JSONObject {
+            val cfg = JSONObject()
                 .put("temperature", 1.0)
-                .put("maxOutputTokens", maxTokens ?: 4096))
+                .put("maxOutputTokens", maxTokens ?: 4096)
+            // Igual ao teste no AI Studio: pensa pouco (rápido e solto); capricha só quando pedido.
+            if (withThinking) cfg.put("thinkingConfig", JSONObject().put("thinkingLevel", if (high) "high" else "low"))
+            return JSONObject()
+                .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
+                .put("contents", contents)
+                .put("generationConfig", cfg)
+        }
 
-        val (code, text, retryAfter) = post(
-            "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent",
-            mapOf("x-goog-api-key" to prefs.geminiKey), body
-        )
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
+        val auth = mapOf("x-goog-api-key" to prefs.geminiKey)
+        var (code, text, retryAfter) = post(url, auth, body(true))
+        // Modelo que não aceita o ajuste de pensamento: tenta de novo sem ele.
+        if (code == 400 && text.contains("thinking", ignoreCase = true)) {
+            val r = post(url, auth, body(false)); code = r.first; text = r.second; retryAfter = r.third
+        }
         if (code == 429) return if (isDaily(text)) Reply.DayOver else Reply.Busy(retryAfter ?: 20)
         if (code == 500 || code == 502 || code == 503 || code == 504) return Reply.Busy(retryAfter ?: 8, overloaded = true)
         if (code !in 200..299) return Reply.Fail("Gemini $code: ${errMsg(text)}")
