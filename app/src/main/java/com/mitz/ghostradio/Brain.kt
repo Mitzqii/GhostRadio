@@ -175,7 +175,7 @@ class Brain(private val ctx: Context) {
         if (c.summary.isNotBlank()) sb.append("# O que já aconteceu entre vocês (resumo)\n").append(c.summary).append("\n\n")
         sb.append("# Estilo\nRespostas ${prefs.replyStyle}. Sempre termine as frases; nunca pare no meio de uma ideia. ")
         sb.append("Não escreva o seu nome antes da fala.\n\n")
-        sb.append("# Agora\n$now.\n")
+        sb.append("# Bastidor (nunca comente isto)\nHoje é $now. Use a data e a hora só se o assunto pedir; não mencione do nada.\n")
         notes.forEach { sb.append("(Bastidor, não comente isto: ").append(it).append(")\n") }
         return sb.toString()
     }

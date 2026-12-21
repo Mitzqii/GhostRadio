@@ -31,6 +31,11 @@ object Engines {
     ): Reply = try {
         if (engine == GROQ) groq(prefs, system, turns, high, maxTokens)
         else gemini(prefs, system, turns, maxTokens)
+    } catch (e: java.net.SocketTimeoutException) {
+        // Demorou demais pra responder: quase sempre é servidor sobrecarregado.
+        Reply.Busy(5, overloaded = true)
+    } catch (e: java.net.UnknownHostException) {
+        Reply.Fail("sem internet")
     } catch (e: Exception) {
         Reply.Fail("sem conexão (${e.javaClass.simpleName})")
     }
@@ -166,7 +171,7 @@ object Engines {
         try {
             c.requestMethod = "POST"
             c.connectTimeout = 20000
-            c.readTimeout = 90000
+            c.readTimeout = 60000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
