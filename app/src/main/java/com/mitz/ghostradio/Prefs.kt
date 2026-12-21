@@ -72,4 +72,24 @@ class Prefs(ctx: Context) {
     fun isExhausted(engine: String) = s("exhausted_$engine", "") == today()
 
     fun hasKey(engine: String) = key(engine).isNotBlank()
+
+    // ---------- v1.1 ----------
+
+    /** Horário de silêncio: nada de mensagem espontânea entre quietStart e quietEnd (horas do celular). */
+    var quietStart: Int get() = i("quiet_start", 23); set(v) = puti("quiet_start", v.coerceIn(0, 23))
+    var quietEnd: Int get() = i("quiet_end", 8); set(v) = puti("quiet_end", v.coerceIn(0, 23))
+    var wallpaper: String get() = s("wallpaper", ""); set(v) = put("wallpaper", v)
+
+    fun isQuietNow(): Boolean {
+        val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val a = quietStart; val b = quietEnd
+        return if (a == b) false else if (a < b) h in a until b else (h >= a || h < b)
+    }
+
+    /** Quantas espontâneas essa personagem já mandou hoje (dia local). */
+    fun spontToday(contactId: Long): Int = i("spont_${contactId}_${java.time.LocalDate.now()}", 0)
+    fun countSpont(contactId: Long) {
+        val k = "spont_${contactId}_${java.time.LocalDate.now()}"
+        p.edit().putInt(k, p.getInt(k, 0) + 1).apply()
+    }
 }

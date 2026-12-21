@@ -61,6 +61,13 @@ class ChatActivity : Activity() {
         styleBars(t)
         build()
         reload()
+        Proactive.openChatId = c.id
+        Proactive.clear(this, c.id)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        Proactive.openChatId = 0
     }
 
     override fun onDestroy() {
@@ -74,7 +81,7 @@ class ChatActivity : Activity() {
     private fun build() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = BgDrawable(t, resources.displayMetrics.density)
+            background = Avatars.background(context, t, c.wallpaper.ifBlank { prefs.wallpaper })
         }
 
         // Faixa de título do tema (GHOST//RADIO, TERMLINK...)
@@ -159,6 +166,11 @@ class ChatActivity : Activity() {
             background = panelBg(t)
             setPadding(dp(10), dp(8), dp(10), dp(12))
         }
+        bar.addView(tv(t, "☺", size = 24f, color = if (t.panelBevel) t.panelText else t.accent).apply {
+            gravity = Gravity.CENTER; minWidth = dp(44); minHeight = dp(48)
+            contentDescription = "Figurinhas"
+            setOnClickListener { stickerPanel() }
+        })
         input = field(t, t.hint, "", lines = 1).apply {
             isSingleLine = false
             maxLines = 5
@@ -292,6 +304,85 @@ class ChatActivity : Activity() {
         ask(false)
     }
 
+    // ------------------------------------------------------------ figurinhas
+
+    private var stickerDialog: AlertDialog? = null
+
+    private fun stickerPanel() {
+        if (typing || brain.isAsleep(c)) return
+        val grid = android.widget.GridLayout(this).apply { columnCount = 4; setPadding(dp(8), dp(8), dp(8), dp(8)) }
+        val cell = (resources.displayMetrics.widthPixels - dp(96)) / 4
+        fun lp() = android.widget.GridLayout.LayoutParams().apply {
+            width = cell; height = cell; setMargins(dp(4), dp(4), dp(4), dp(4))
+        }
+        grid.addView(tv(t, "+\nnova", size = 14f, color = t.inputText).apply {
+            gravity = Gravity.CENTER
+            background = BoxDrawable(t.inputFill, t.inputStroke, dpf(1f), dpf(8f))
+            contentDescription = "Criar figurinha"
+            setOnClickListener {
+                stickerDialog?.dismiss()
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE); type = "image/*"
+                }, 11)
+            }
+        }, lp())
+        db.stickers().forEach { s ->
+            val img = android.widget.ImageView(this).apply {
+                setImageBitmap(Avatars.load(s.path))
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                contentDescription = s.description
+                setOnClickListener { stickerDialog?.dismiss(); sendSticker(s) }
+                setOnLongClickListener { stickerOptions(s); true }
+            }
+            grid.addView(img, lp())
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(grid) }
+        stickerDialog = AlertDialog.Builder(this).setTitle("Figurinhas")
+            .setView(scroll).setNegativeButton("Fechar", null).show()
+    }
+
+    private fun stickerOptions(s: Sticker) {
+        AlertDialog.Builder(this).setTitle(s.description.take(60))
+            .setItems(arrayOf("Editar descrição", "Apagar figurinha")) { _, which ->
+                if (which == 0) describeSticker(s.path, s) else {
+                    db.deleteSticker(s.id); stickerDialog?.dismiss(); stickerPanel()
+                }
+            }.show()
+    }
+
+    /** A descrição é o que a personagem "vê" da figurinha. */
+    private fun describeSticker(path: String, existing: Sticker?) {
+        val box = field(t, "ex.: gato chocado com a boca aberta; espanto, indignação", existing?.description ?: "", lines = 3)
+        val wrap = LinearLayout(this).apply { setPadding(dp(16), dp(8), dp(16), 0); addView(box, LinearLayout.LayoutParams(-1, -2)) }
+        AlertDialog.Builder(this).setTitle("O que a figurinha mostra?")
+            .setMessage("A personagem não vê a imagem, só esta descrição. Conta o que aparece e o que ela significa.")
+            .setView(wrap)
+            .setPositiveButton("Salvar") { _, _ ->
+                val d = box.text.toString().trim()
+                if (d.isEmpty()) { toast("Precisa de uma descrição"); return@setPositiveButton }
+                if (existing == null) db.addSticker(path, d) else db.updateSticker(existing.id, d)
+                stickerPanel()
+            }
+            .setNegativeButton("Cancelar", null).show()
+    }
+
+    private fun sendSticker(s: Sticker) {
+        if (typing || brain.isAsleep(c)) return
+        db.addMsg(c.id, "user", s.description, kind = "sticker", attach = s.path)
+        reload()
+        ask(false)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 11 && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            val path = Avatars.import(this, uri, "fig", max = 512, folder = "stickers", png = true)
+            if (path == null) toast("Não deu pra abrir essa imagem") else describeSticker(path, null)
+        }
+    }
+
     private fun msgMenu(m: Msg) {
         if (m.role == "sys") return
         val isLastAi = m.role == "ai" && msgs.lastOrNull { it.role != "sys" }?.id == m.id
@@ -349,7 +440,24 @@ class ChatActivity : Activity() {
         return wrap(label, Gravity.START)
     }
 
+    private fun stickerView(m: Msg): View {
+        val out = m.role == "user"
+        val img = android.widget.ImageView(this).apply {
+            setImageBitmap(Avatars.load(m.attach))
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            contentDescription = "Figurinha: ${m.text}"
+            setOnLongClickListener { msgMenu(m); true }
+        }
+        return FrameLayout(this).apply {
+            setPadding(0, dp(6), 0, dp(6))
+            layoutParams = AbsListView.LayoutParams(-1, -2)
+            addView(img, FrameLayout.LayoutParams(dp(150), dp(150), if (out) Gravity.END else Gravity.START))
+        }
+    }
+
     private fun bubble(m: Msg): View {
+        if (m.kind == "sticker" && m.attach.isNotBlank()) return stickerView(m)
         val out = m.role == "user"
         val name = if (out) prefs.userName else c.name
         val time = timeFmt.format(Date(m.ts))

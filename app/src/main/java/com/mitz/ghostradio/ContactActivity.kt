@@ -19,6 +19,9 @@ class ContactActivity : Activity() {
     private lateinit var t: GTheme
     private var c = Contact()
     private var pendingAvatar: String? = null
+    private var pendingWall: String? = null
+    private lateinit var proactive: Chips
+    private lateinit var wallLabel: TextView
 
     private lateinit var name: EditText
     private lateinit var status: EditText
@@ -131,6 +134,25 @@ class ContactActivity : Activity() {
         depth = Chips(this, t, listOf("0" to "Médio", "1" to "Alto", "2" to "Automático"), c.depth.toString())
         col.addView(depth.view)
 
+        section(col, "Mensagens espontâneas", "Ela te manda mensagem sozinha ao longo do dia (fora do horário de silêncio). Cada uma gasta 1 da cota.")
+        proactive = Chips(this, t, listOf("0" to "Nunca", "1" to "Raramente", "2" to "Às vezes", "3" to "Grudenta"),
+            c.proactive.toString())
+        col.addView(proactive.view)
+
+        section(col, "Papel de parede desta conversa", "Vazio = usa o do app.")
+        wallLabel = tv(t, "", size = t.labelSize.coerceAtLeast(11f), color = t.sub)
+        val wallRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        wallRow.addView(button(t, "Escolher") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE); type = "image/*"
+            }, 8)
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        wallRow.addView(button(t, "Usar o do app") { pendingWall = ""; updateWallLabel() },
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
+        col.addView(wallRow)
+        col.addView(wallLabel.apply { setPadding(0, dp(6), 0, 0) })
+        updateWallLabel()
+
         section(col, "Tema da conversa")
         theme = Chips(this, t, Themes.all.map { it.id to it.name }, c.theme) { refreshAvatar() }
         theme.view.children().forEach { (it.layoutParams as LinearLayout.LayoutParams).apply { width = -2; weight = 0f } }
@@ -166,6 +188,11 @@ class ContactActivity : Activity() {
         chanceLabel.text = "Chance de ficar acordada: ${chance.progress}%"
     }
 
+    private fun updateWallLabel() {
+        val w = pendingWall ?: c.wallpaper
+        wallLabel.text = if (w.isBlank()) "Usando o papel de parede do app" else "Papel de parede próprio ✓"
+    }
+
     private fun currentColor() = palette[colorChips.value.toIntOrNull() ?: 0]
 
     private fun refreshAvatar() {
@@ -181,6 +208,12 @@ class ContactActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 8 && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            val path = Avatars.import(this, uri, "wall${c.id}", max = 1600, folder = "walls")
+            if (path == null) Toast.makeText(this, "Não deu pra abrir essa imagem", Toast.LENGTH_SHORT).show()
+            else { pendingWall = path; updateWallLabel() }
+        }
         if (requestCode == 7 && resultCode == RESULT_OK) {
             val uri = data?.data ?: return
             val path = Avatars.import(this, uri, "c${c.id}")
@@ -205,6 +238,8 @@ class ContactActivity : Activity() {
         c.theme = theme.value
         c.color = currentColor()
         pendingAvatar?.let { c.avatar = it }
+        pendingWall?.let { c.wallpaper = it }
+        c.proactive = proactive.value.toInt()
         if (!isNew) c.summary = summary.text.toString().trim()
         if (isNew) c.lastTs = System.currentTimeMillis()
         db.save(c)

@@ -25,6 +25,8 @@ data class Contact(
     var summarizedUpTo: Long = 0,  // id da última mensagem já resumida
     var sleptOn: String = "",      // dia (horário do Pacífico) em que ela foi dormir
     var lastTs: Long = 0,
+    var proactive: Int = PRO_SOMETIMES, // quantas mensagens espontâneas ela manda
+    var wallpaper: String = "",         // papel de parede só desta conversa (vazio = o do app)
 ) {
     companion object {
         const val MODE_REST = 0
@@ -33,19 +35,30 @@ data class Contact(
         const val DEPTH_MEDIUM = 0
         const val DEPTH_HIGH = 1
         const val DEPTH_AUTO = 2
+        const val PRO_NEVER = 0
+        const val PRO_RARE = 1
+        const val PRO_SOMETIMES = 2
+        const val PRO_CLINGY = 3
     }
 }
 
-/** role: "user", "ai" ou "sys" (linhas de status que a IA nunca vê). */
+/**
+ * role: "user", "ai" ou "sys" (linhas de status que a IA nunca vê).
+ * kind: "" normal, "spont" (mensagem espontânea dela), "sticker" (text = descrição, attach = imagem).
+ */
 data class Msg(
     val id: Long,
     val contactId: Long,
     val role: String,
     val text: String,
     val ts: Long,
+    val kind: String = "",
+    val attach: String = "",
 )
 
-class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "ghostradio.db", null, 1) {
+data class Sticker(val id: Long, val path: String, val description: String)
+
+class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "ghostradio.db", null, 2) {
 
     companion object {
         @Volatile private var inst: Db? = null
@@ -69,9 +82,21 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "ghostradio.d
                 contact_id INTEGER, role TEXT, text TEXT, ts INTEGER)"""
         )
         db.execSQL("CREATE INDEX idx_msg_contact ON messages(contact_id, id)")
+        upgradeTo2(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) upgradeTo2(db)
+    }
+
+    /** v1.1: mensagens espontâneas, papel de parede por conversa e figurinhas. */
+    private fun upgradeTo2(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE contacts ADD COLUMN proactive INTEGER DEFAULT 2")
+        db.execSQL("ALTER TABLE contacts ADD COLUMN wallpaper TEXT DEFAULT ''")
+        db.execSQL("ALTER TABLE messages ADD COLUMN kind TEXT DEFAULT ''")
+        db.execSQL("ALTER TABLE messages ADD COLUMN attach TEXT DEFAULT ''")
+        db.execSQL("CREATE TABLE stickers(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT, description TEXT)")
+    }
 
     // ---------- contatos ----------
 
@@ -86,6 +111,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "ghostradio.d
         theme = str("theme"), color = int("color"), avatar = str("avatar"),
         summary = str("summary"), summarizedUpTo = long("summarized_up_to"),
         sleptOn = str("slept_on"), lastTs = long("last_ts"),
+        proactive = int("proactive"), wallpaper = str("wallpaper"),
     )
 
     private fun Contact.values() = ContentValues().apply {
@@ -95,6 +121,7 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "ghostradio.d
         put("theme", theme); put("color", color); put("avatar", avatar)
         put("summary", summary); put("summarized_up_to", summarizedUpTo)
         put("slept_on", sleptOn); put("last_ts", lastTs)
+        put("proactive", proactive); put("wallpaper", wallpaper)
     }
 
     fun contacts(): List<Contact> {
@@ -125,15 +152,17 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "ghostradio.d
 
     // ---------- mensagens ----------
 
-    private fun Cursor.toMsg() = Msg(long("id"), long("contact_id"), str("role"), str("text"), long("ts"))
+    private fun Cursor.toMsg() = Msg(long("id"), long("contact_id"), str("role"), str("text"), long("ts"),
+        str("kind"), str("attach"))
 
-    fun addMsg(contactId: Long, role: String, text: String): Msg {
+    fun addMsg(contactId: Long, role: String, text: String, kind: String = "", attach: String = ""): Msg {
         val ts = System.currentTimeMillis()
         val id = writableDatabase.insert("messages", null, ContentValues().apply {
             put("contact_id", contactId); put("role", role); put("text", text); put("ts", ts)
+            put("kind", kind); put("attach", attach)
         })
         writableDatabase.execSQL("UPDATE contacts SET last_ts=? WHERE id=?", arrayOf<Any>(ts, contactId))
-        return Msg(id, contactId, role, text, ts)
+        return Msg(id, contactId, role, text, ts, kind, attach)
     }
 
     fun messages(contactId: Long): List<Msg> {
@@ -158,5 +187,29 @@ class Db private constructor(ctx: Context) : SQLiteOpenHelper(ctx, "ghostradio.d
         writableDatabase.execSQL(
             "UPDATE contacts SET summary='', summarized_up_to=0 WHERE id=?", arrayOf<Any>(contactId)
         )
+    }
+
+    // ---------- figurinhas ----------
+
+    fun stickers(): List<Sticker> {
+        val out = ArrayList<Sticker>()
+        readableDatabase.rawQuery("SELECT * FROM stickers ORDER BY id DESC", null).use {
+            while (it.moveToNext()) out.add(Sticker(it.long("id"), it.str("path"), it.str("description")))
+        }
+        return out
+    }
+
+    fun addSticker(path: String, description: String): Long =
+        writableDatabase.insert("stickers", null, ContentValues().apply {
+            put("path", path); put("description", description)
+        })
+
+    fun updateSticker(id: Long, description: String) {
+        writableDatabase.update("stickers", ContentValues().apply { put("description", description) },
+            "id=?", arrayOf(id.toString()))
+    }
+
+    fun deleteSticker(id: Long) {
+        writableDatabase.delete("stickers", "id=?", arrayOf(id.toString()))
     }
 }

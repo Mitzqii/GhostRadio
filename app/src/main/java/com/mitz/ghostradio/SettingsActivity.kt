@@ -24,6 +24,9 @@ class SettingsActivity : Activity() {
     private lateinit var profile: EditText
     private lateinit var style: EditText
     private lateinit var appTheme: Chips
+    private lateinit var quietA: EditText
+    private lateinit var quietB: EditText
+    private lateinit var wallLabel: android.widget.TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,6 +84,47 @@ class SettingsActivity : Activity() {
         }
         col.addView(HorizontalScrollView(this).apply { addView(appTheme.view); isHorizontalScrollBarEnabled = false })
 
+        label("Papel de parede do app", "Vale pra lista e pras conversas sem papel de parede próprio.")
+        wallLabel = tv(t, "", size = t.labelSize.coerceAtLeast(11f), color = t.sub)
+        val wallRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        wallRow.addView(button(t, "Escolher") {
+            startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(android.content.Intent.CATEGORY_OPENABLE); type = "image/*"
+            }, 9)
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        wallRow.addView(button(t, "Padrão do tema") { prefs.wallpaper = ""; updateWall() },
+            LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(8) })
+        col.addView(wallRow)
+        col.addView(wallLabel.apply { setPadding(0, dp(6), 0, 0) })
+        updateWall()
+
+        label("Horário de silêncio", "Nada de mensagem espontânea entre essas horas (0 a 23).")
+        val qRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        quietA = field(t, "23", prefs.quietStart.toString(), numeric = true)
+        quietB = field(t, "8", prefs.quietEnd.toString(), numeric = true)
+        qRow.addView(quietA, LinearLayout.LayoutParams(0, -2, 1f))
+        qRow.addView(tv(t, "até", color = t.text).apply { setPadding(dp(12), dp(12), dp(12), 0) })
+        qRow.addView(quietB, LinearLayout.LayoutParams(0, -2, 1f))
+        col.addView(qRow)
+
+        label("Segundo plano", "A Samsung costuma \"colocar pra dormir\" apps em segundo plano. Libera aqui pra elas conseguirem te mandar mensagem.")
+        col.addView(button(t, "Liberar bateria") {
+            try {
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:$packageName")))
+            } catch (_: Exception) {
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        }, LinearLayout.LayoutParams(-1, dp(48)))
+        col.addView(button(t, "Testar mensagem espontânea agora") {
+            save()
+            Toast.makeText(this, "Chamando uma personagem...", Toast.LENGTH_SHORT).show()
+            Thread {
+                val r = Proactive.run(applicationContext, force = true)
+                runOnUiThread { Toast.makeText(this, r, Toast.LENGTH_LONG).show() }
+            }.start()
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
+
         col.addView(button(t, "SALVAR") { save(); finish() },
             LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(26) })
 
@@ -99,7 +143,24 @@ class SettingsActivity : Activity() {
         prefs.profile = profile.text.toString().trim()
         prefs.replyStyle = style.text.toString().ifBlank { "curtas, no máximo 3 ou 4 frases por fala" }
         prefs.appTheme = appTheme.value
+        quietA.text.toString().toIntOrNull()?.let { prefs.quietStart = it }
+        quietB.text.toString().toIntOrNull()?.let { prefs.quietEnd = it }
         Toast.makeText(this, "Salvo", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun updateWall() {
+        wallLabel.text = if (prefs.wallpaper.isBlank()) "Usando o fundo do tema" else "Papel de parede próprio ✓"
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 9 && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            val path = Avatars.import(this, uri, "wallapp", max = 1600, folder = "walls")
+            if (path == null) Toast.makeText(this, "Não deu pra abrir essa imagem", Toast.LENGTH_SHORT).show()
+            else { prefs.wallpaper = path; updateWall() }
+        }
     }
 
     override fun onBackPressed() {

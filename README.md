@@ -22,6 +22,11 @@ Um "WhatsApp" de personagens com IA. Cada contato é uma personagem com personal
 - Respostas com parágrafos viram vários balões.
 - Limite por minuto ("chiado no sinal"): o app espera e tenta de novo sozinho uma vez.
 
+## Novidades da 1.1
+- **Mensagens espontâneas**: a personagem te chama sozinha ao longo do dia (Nunca / Raramente / Às vezes / Grudenta, no contato). Respeita o horário de silêncio dos Ajustes, não manda outra se tu deixou a última no vácuo e chega como notificação. Libera o app em *Ajustes › Liberar bateria* pra Samsung não matar ele em segundo plano.
+- **Papel de parede**: um pro app inteiro (Ajustes) e, se quiser, um por conversa (Editar contato).
+- **Figurinhas**: botão ☺ na conversa. Cria a partir de qualquer imagem e escreve uma descrição. A personagem não vê a imagem, só lê "~Fulana enviou uma figurinha: ...". Segura uma figurinha no painel pra editar ou apagar.
+
 ## Temas
 Cyberpunk, Windows 98, Undertale, NieR:Automata, Frutiger Aero, Game Boy Color, Minecraft, Fallout e Alien: Isolation.
 Releituras do clima de cada jogo, sem personagens, logos ou marcas.

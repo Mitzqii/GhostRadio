@@ -101,16 +101,7 @@ class Brain(private val ctx: Context) {
         // Resumo invisível quando a mesa enche.
         maybeSummarize(c, active)
 
-        // Monta o histórico recente que cabe no orçamento.
-        val history = db.messages(c.id).filter { it.role != "sys" && it.id > c.summarizedUpTo }
-        val turns = ArrayList<Turn>()
-        var used = 0
-        for (m in history.asReversed()) {
-            val t = tokens(m.text)
-            if (used + t > budget(active) && turns.isNotEmpty()) break
-            used += t
-            turns.add(0, Turn(if (m.role == "user") "user" else "ai", m.text))
-        }
+        val turns = recentTurns(c, active)
         if (turns.isEmpty() && c.greeting.isBlank()) return Outcome.Error("nada pra responder")
 
         val userText = turns.lastOrNull { it.role == "user" }?.text ?: ""
@@ -146,6 +137,66 @@ class Brain(private val ctx: Context) {
                     goToSleep(c); Outcome.Asleep
                 }
             }
+            is Reply.Busy -> Outcome.Busy(reply.waitSec)
+            is Reply.Fail -> Outcome.Error(reply.message)
+        }
+    }
+
+    /** Figurinha vira texto: a IA só "vê" a descrição, nunca a imagem. */
+    private fun asText(m: Msg, c: Contact): String = when (m.kind) {
+        "sticker" -> "~${if (m.role == "user") prefs.userName else c.name} enviou uma figurinha: ${m.text}"
+        else -> m.text
+    }
+
+    /** O histórico recente que cabe no orçamento do motor. */
+    private fun recentTurns(c: Contact, engine: String): List<Turn> {
+        val history = db.messages(c.id).filter { it.role != "sys" && it.id > c.summarizedUpTo }
+        val turns = ArrayList<Turn>()
+        var used = 0
+        for (m in history.asReversed()) {
+            val text = asText(m, c)
+            val t = tokens(text)
+            if (used + t > budget(engine) && turns.isNotEmpty()) break
+            used += t
+            turns.add(0, Turn(if (m.role == "user") "user" else "ai", text))
+        }
+        return turns
+    }
+
+    /**
+     * Mensagem espontânea: o app cutuca a personagem por baixo dos panos e ela puxa assunto.
+     * Gasta 1 da cota. Nunca usa as últimas mensagens do dia (essas ficam pra conversa de verdade).
+     */
+    fun spontaneous(contactId: Long): Outcome {
+        val c = db.contact(contactId) ?: return Outcome.Error("contato não encontrado")
+        if (c.sleptOn.isNotBlank() && c.sleptOn != Prefs.today()) { c.sleptOn = ""; db.save(c) }
+        if (isAsleep(c)) return Outcome.Asleep
+        val active = activeEngine(c) ?: return Outcome.Asleep
+        if (prefs.remaining(active) <= 3) return Outcome.Error("cota baixa")
+
+        maybeSummarize(c, active)
+        val turns = ArrayList(recentTurns(c, active))
+        val last = db.lastMsg(c.id)
+        val gapH = if (last == null) 0L else (System.currentTimeMillis() - last.ts) / 3_600_000L
+        val gap = when {
+            last == null -> "Vocês ainda não conversaram."
+            gapH < 1 -> "Faz pouco tempo que vocês se falaram."
+            else -> "Faz cerca de $gapH horas que vocês não se falam."
+        }
+        turns.add(Turn("user", "(Bastidor, não comente isto: ${prefs.userName} não mandou nada novo. $gap " +
+            "Se fizer sentido pra sua personagem, mande AGORA uma mensagem espontânea puxando assunto: " +
+            "contar algo do seu dia, provocar, sentir falta, perguntar algo, retomar algo da conversa. " +
+            "Seja natural e curta, e nunca diga que é uma mensagem espontânea.)"))
+
+        val reply = Engines.ask(prefs, active, buildSystem(c, emptyList()), turns, high = false)
+        return when (reply) {
+            is Reply.Ok -> {
+                prefs.countUse(active)
+                val parts = splitBubbles(reply.text)
+                parts.forEach { db.addMsg(c.id, "ai", it, kind = "spont") }
+                Outcome.Sent(parts.size)
+            }
+            is Reply.DayOver -> { prefs.markExhausted(active); Outcome.Asleep }
             is Reply.Busy -> Outcome.Busy(reply.waitSec)
             is Reply.Fail -> Outcome.Error(reply.message)
         }
@@ -193,7 +244,7 @@ class Brain(private val ctx: Context) {
         var size = 0
         val picked = ArrayList<Msg>()
         for (m in chunk) {
-            val line = (if (m.role == "user") prefs.userName else c.name) + ": " + m.text + "\n"
+            val line = (if (m.role == "user") prefs.userName else c.name) + ": " + asText(m, c) + "\n"
             if (size + tokens(line) > budget(engine) / 2 && picked.isNotEmpty()) break
             transcript.append(line); size += tokens(line); picked.add(m)
         }

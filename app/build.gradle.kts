@@ -11,8 +11,8 @@ android {
         applicationId = "com.mitz.ghostradio"
         minSdk = 29
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.1"
     }
 
     // Chave fixa compartilhada (a mesma do HEX·CORE): cada build novo atualiza por cima.

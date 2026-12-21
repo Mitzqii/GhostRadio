@@ -296,3 +296,23 @@ class AvatarView(ctx: Context, private val shape: AvatarShape, private val sizeD
         }
     }
 }
+
+/** Papel de parede recortado pra preencher a tela, com um véu da cor do tema pra manter o texto legível. */
+class WallDrawable(private val bmp: Bitmap, private val tint: Int) : Drawable() {
+    private val p = Paint(Paint.FILTER_BITMAP_FLAG)
+    override fun draw(c: Canvas) {
+        val b = bounds
+        val scale = maxOf(b.width().toFloat() / bmp.width, b.height().toFloat() / bmp.height)
+        val w = bmp.width * scale; val h = bmp.height * scale
+        val left = b.left + (b.width() - w) / 2; val top = b.top + (b.height() - h) / 2
+        c.save(); c.clipRect(b)
+        c.drawBitmap(bmp, null, RectF(left, top, left + w, top + h), p)
+        c.restore()
+        p.color = (tint and 0x00FFFFFF) or 0x73000000
+        c.drawRect(b, p)
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(cf: ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.OPAQUE
+}

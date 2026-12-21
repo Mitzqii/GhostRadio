@@ -25,6 +25,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Proactive.ensureChannel(this)
+        Proactive.schedule(this)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
     }
 
     private fun build() {
@@ -32,7 +38,7 @@ class MainActivity : Activity() {
         t = Themes.get(prefs.appTheme)
         styleBars(t)
 
-        val root = FrameLayout(this).apply { background = BgDrawable(t, resources.displayMetrics.density) }
+        val root = FrameLayout(this).apply { background = Avatars.background(context, t, prefs.wallpaper) }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(col, FrameLayout.LayoutParams(-1, -1))
 
@@ -122,6 +128,7 @@ class MainActivity : Activity() {
             val preview = when {
                 brain.isAsleep(c) -> "💤 dormindo · volta às ${Prefs.resetTimeLocal()}"
                 last == null -> c.status.ifBlank { "nova frequência" }
+                last.kind == "sticker" -> (if (last.role == "user") "Você: " else "") + "[figurinha]"
                 last.role == "user" -> "Você: ${last.text}"
                 else -> last.text
             }

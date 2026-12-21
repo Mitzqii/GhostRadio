@@ -138,20 +138,34 @@ object Avatars {
         }
     }
 
-    fun import(ctx: Context, uri: Uri, contactKey: String): String? = try {
+    /** Copia uma imagem escolhida pra dentro do app, reduzida. png=true mantém transparência (figurinhas). */
+    fun import(ctx: Context, uri: Uri, key: String, max: Int = 512, folder: String = "avatars", png: Boolean = false): String? = try {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
         var sample = 1
-        while (opts.outWidth / sample > 512 || opts.outHeight / sample > 512) sample *= 2
-        val bmp = ctx.contentResolver.openInputStream(uri)?.use {
+        while (opts.outWidth / sample > max * 2 || opts.outHeight / sample > max * 2) sample *= 2
+        var bmp = ctx.contentResolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
         }
+        if (bmp != null && (bmp.width > max || bmp.height > max)) {
+            val sc = max.toFloat() / maxOf(bmp.width, bmp.height)
+            bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * sc).toInt().coerceAtLeast(1), (bmp.height * sc).toInt().coerceAtLeast(1), true)
+        }
         if (bmp == null) null else {
-            val dir = File(ctx.filesDir, "avatars").apply { mkdirs() }
-            val f = File(dir, "$contactKey-${System.currentTimeMillis()}.jpg")
-            FileOutputStream(f).use { bmp.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+            val dir = File(ctx.filesDir, folder).apply { mkdirs() }
+            val f = File(dir, "$key-${System.currentTimeMillis()}." + if (png) "png" else "jpg")
+            FileOutputStream(f).use {
+                if (png) bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+                else bmp.compress(Bitmap.CompressFormat.JPEG, 88, it)
+            }
             cache.remove(f.absolutePath)
             f.absolutePath
         }
     } catch (_: Exception) { null }
+
+    /** Fundo da tela: papel de parede (se tiver) ou o desenho do tema. */
+    fun background(ctx: Context, t: GTheme, path: String): android.graphics.drawable.Drawable {
+        val b = load(path) ?: return BgDrawable(t, ctx.resources.displayMetrics.density)
+        return WallDrawable(b, t.bg)
+    }
 }
