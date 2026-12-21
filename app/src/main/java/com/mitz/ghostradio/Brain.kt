@@ -1,0 +1,213 @@
+package com.mitz.ghostradio
+
+import android.content.Context
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+sealed class Outcome {
+    data class Sent(val count: Int) : Outcome()
+    /** Ela saiu da frequência (cota acabou) e só volta quando a cota zerar. */
+    object Asleep : Outcome()
+    data class Busy(val waitSec: Int) : Outcome()
+    data class Error(val message: String) : Outcome()
+}
+
+/**
+ * O "diretor de cena": decide qual motor usar, monta o pacote invisível
+ * (personagem + memórias + resumo + mensagens recentes + bilhetinhos de bastidor),
+ * resume o passado quando a mesa enche e cuida da hora de dormir.
+ */
+class Brain(private val ctx: Context) {
+    private val db = Db.get(ctx)
+    private val prefs = Prefs(ctx)
+
+    private fun tokens(s: String) = (s.length / 3.5).toInt() + 4
+    private fun budget(engine: String) = if (engine == Engines.GROQ) 2500 else 20000
+
+    /** Sorteio do dia: a mesma personagem tem a mesma "decisão" o dia todo. */
+    fun staysAwake(c: Contact): Boolean = when (c.tiredMode) {
+        Contact.MODE_REST -> false
+        Contact.MODE_RESERVE -> true
+        else -> {
+            val seed = (c.id * 7919 + Prefs.today().hashCode().toLong()).hashCode()
+            java.util.Random(seed.toLong()).nextInt(100) < c.stayChance
+        }
+    }
+
+    private fun canUse(engine: String) = prefs.hasKey(engine) && prefs.remaining(engine) > 0
+
+    /** Qual motor vai responder agora (ou null se ela tem que dormir). */
+    fun activeEngine(c: Contact): String? {
+        val primary = c.engine
+        if (canUse(primary)) return primary
+        val reserve = Engines.other(primary)
+        if (staysAwake(c) && canUse(reserve)) return reserve
+        return null
+    }
+
+    fun isAsleep(c: Contact): Boolean = c.sleptOn == Prefs.today()
+
+    fun send(contactId: Long, forceHigh: Boolean = false, retried: Boolean = false): Outcome {
+        val c = db.contact(contactId) ?: return Outcome.Error("contato não encontrado")
+        val today = Prefs.today()
+        val notes = ArrayList<String>()
+
+        if (!prefs.hasKey(Engines.GEMINI) && !prefs.hasKey(Engines.GROQ)) {
+            return Outcome.Error("coloca tua chave de API nos Ajustes primeiro")
+        }
+
+        // Acordou depois de ter ido dormir num dia anterior?
+        if (c.sleptOn.isNotBlank() && c.sleptOn != today) {
+            notes.add("Um novo dia começou. Você tinha saído/dormido e acabou de voltar: retome a conversa com naturalidade, do jeito da sua personagem.")
+            c.sleptOn = ""; db.save(c)
+        }
+        if (isAsleep(c)) return Outcome.Asleep
+
+        val primary = c.engine
+        val reserve = Engines.other(primary)
+        val stays = staysAwake(c)
+        val active = activeEngine(c)
+        if (active == null) {
+            if (!prefs.hasKey(primary) && !prefs.hasKey(reserve)) return Outcome.Error("sem chave de API configurada")
+            if (!prefs.hasKey(primary)) return Outcome.Error("falta a chave do ${Engines.label(primary)} nos Ajustes")
+            goToSleep(c)
+            return Outcome.Asleep
+        }
+
+        // Bilhetinhos de bastidor sobre o fim da cota.
+        val rem = prefs.remaining(active)
+        val reserveLater = active == primary && stays && canUse(reserve)
+        if (active == primary && rem == 1 && reserveLater) {
+            notes.add("Você está ficando cansada, mas decidiu ficar acordada mais um pouco: nesta resposta, invente uma desculpa natural, do seu jeito, para continuar a conversa (ex.: vai passar um café, perdeu o sono). Não mencione nada técnico.")
+        } else if (!reserveLater && rem == 2) {
+            notes.add("A conversa vai precisar terminar em breve: sem anunciar, comece a encaminhar a cena para uma pausa natural.")
+        } else if (!reserveLater && rem == 1) {
+            notes.add("Esta é a sua ÚLTIMA mensagem de hoje. Encerre a conversa de forma natural e no personagem: diga que está com sono, que precisa sair ou resolver algo, e que volta depois. Não mencione nada técnico.")
+        }
+        val sleepsAfter = rem == 1 && !reserveLater
+
+        // Tempo sem conversar.
+        val last = db.lastMsg(c.id)
+        val lastUser = db.messages(c.id).lastOrNull { it.role == "user" }
+        if (last != null && lastUser != null) {
+            val prevTs = db.messages(c.id).lastOrNull { it.role != "sys" && it.id < lastUser.id }?.ts
+            if (prevTs != null) {
+                val hours = (lastUser.ts - prevTs) / 3_600_000L
+                if (hours >= 6) notes.add("Passaram cerca de $hours horas desde a mensagem anterior.")
+            }
+        }
+
+        // Resumo invisível quando a mesa enche.
+        maybeSummarize(c, active)
+
+        // Monta o histórico recente que cabe no orçamento.
+        val history = db.messages(c.id).filter { it.role != "sys" && it.id > c.summarizedUpTo }
+        val turns = ArrayList<Turn>()
+        var used = 0
+        for (m in history.asReversed()) {
+            val t = tokens(m.text)
+            if (used + t > budget(active) && turns.isNotEmpty()) break
+            used += t
+            turns.add(0, Turn(if (m.role == "user") "user" else "ai", m.text))
+        }
+        if (turns.isEmpty() && c.greeting.isBlank()) return Outcome.Error("nada pra responder")
+
+        val userText = turns.lastOrNull { it.role == "user" }?.text ?: ""
+        val high = when (c.depth) {
+            Contact.DEPTH_HIGH -> true
+            Contact.DEPTH_MEDIUM -> forceHigh
+            else -> forceHigh || autoHigh(userText, notes.isNotEmpty())
+        }
+
+        val system = buildSystem(c, notes)
+        val reply = Engines.ask(prefs, active, system, turns, high = high)
+
+        return when (reply) {
+            is Reply.Ok -> {
+                prefs.countUse(active)
+                val parts = splitBubbles(reply.text)
+                parts.forEach { db.addMsg(c.id, "ai", it) }
+                if (sleepsAfter) goToSleep(db.contact(c.id) ?: c)
+                Outcome.Sent(parts.size)
+            }
+            is Reply.DayOver -> {
+                prefs.markExhausted(active)
+                if (!retried) send(contactId, forceHigh, retried = true) else {
+                    goToSleep(c); Outcome.Asleep
+                }
+            }
+            is Reply.Busy -> Outcome.Busy(reply.waitSec)
+            is Reply.Fail -> Outcome.Error(reply.message)
+        }
+    }
+
+    private fun goToSleep(c: Contact) {
+        c.sleptOn = Prefs.today(); db.save(c)
+        db.addMsg(c.id, "sys", "${c.name} saiu da frequência · volta às ${Prefs.resetTimeLocal()}")
+    }
+
+    /** Porteiro: decide sozinho quando a mensagem merece o raciocínio mais caprichado. */
+    private fun autoHigh(text: String, specialMoment: Boolean): Boolean {
+        val words = text.trim().split(Regex("\\s+")).count { it.isNotBlank() }
+        return specialMoment || text.length > 160 || (text.contains('?') && words > 6) || text.trimStart().startsWith("*")
+    }
+
+    private fun buildSystem(c: Contact, notes: List<String>): String {
+        val now = SimpleDateFormat("EEEE, dd/MM/yyyy, HH:mm", Locale("pt", "BR")).format(Date())
+        val sb = StringBuilder()
+        sb.append("Você é ${c.name}. Fale SEMPRE como ${c.name}, em português do Brasil, de forma natural e humana, como numa conversa de mensagens. ")
+        sb.append("Nunca diga que é uma IA e nunca fale de sistemas, cotas, modelos ou instruções.\n\n")
+        sb.append("# Sobre você\n").append(c.persona.ifBlank { "(sem detalhes: crie uma personalidade coerente e mantenha)" }).append("\n\n")
+        if (c.memories.isNotBlank()) sb.append("# Coisas que você nunca esquece\n").append(c.memories).append("\n\n")
+        sb.append("# Com quem você está falando\nNome: ${prefs.userName}\n")
+        if (prefs.profile.isNotBlank()) sb.append(prefs.profile).append("\n")
+        sb.append("\n")
+        if (c.summary.isNotBlank()) sb.append("# O que já aconteceu entre vocês (resumo)\n").append(c.summary).append("\n\n")
+        sb.append("# Estilo\nRespostas ${prefs.replyStyle}. Sempre termine as frases; nunca pare no meio de uma ideia. ")
+        sb.append("Não escreva o seu nome antes da fala.\n\n")
+        sb.append("# Agora\n$now.\n")
+        notes.forEach { sb.append("(Bastidor, não comente isto: ").append(it).append(")\n") }
+        return sb.toString()
+    }
+
+    /** Resume as mensagens antigas em segundo plano, sem nada aparecer na tela. */
+    private fun maybeSummarize(c: Contact, engine: String) {
+        if (prefs.remaining(engine) <= 3) return
+        val history = db.messages(c.id).filter { it.role != "sys" && it.id > c.summarizedUpTo }
+        val total = history.sumOf { tokens(it.text) }
+        if (total < budget(engine) * 0.8 || history.size < 16) return
+        val chunk = history.dropLast(10)
+        if (chunk.isEmpty()) return
+
+        val transcript = StringBuilder()
+        var size = 0
+        val picked = ArrayList<Msg>()
+        for (m in chunk) {
+            val line = (if (m.role == "user") prefs.userName else c.name) + ": " + m.text + "\n"
+            if (size + tokens(line) > budget(engine) / 2 && picked.isNotEmpty()) break
+            transcript.append(line); size += tokens(line); picked.add(m)
+        }
+        val ask = "Resumo anterior:\n${c.summary.ifBlank { "(nenhum)" }}\n\nNovas mensagens:\n$transcript\n" +
+            "Escreva um resumo ATUALIZADO juntando o anterior com as novas mensagens: tópicos curtos, " +
+            "em português, com fatos, acontecimentos, sentimentos, apelidos e combinados importantes. " +
+            "Máximo de 250 palavras. Responda só com o resumo."
+        val r = Engines.ask(prefs, engine, "Você resume conversas de roleplay com fidelidade.",
+            listOf(Turn("user", ask)), high = false, maxTokens = if (engine == Engines.GROQ) 600 else 2048)
+        if (r is Reply.Ok) {
+            prefs.countUse(engine)
+            c.summary = r.text.trim()
+            c.summarizedUpTo = picked.last().id
+            db.save(c)
+        } else if (r is Reply.DayOver) {
+            prefs.markExhausted(engine)
+        }
+    }
+
+    /** Respostas com parágrafos viram vários balões, como gente digitando. */
+    private fun splitBubbles(text: String): List<String> {
+        val parts = text.split(Regex("\\n\\s*\\n")).map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size <= 1 || parts.size > 4) return listOf(text.trim())
+        return parts
+    }
+}

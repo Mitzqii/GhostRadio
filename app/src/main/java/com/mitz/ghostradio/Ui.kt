@@ -1,0 +1,298 @@
+package com.mitz.ghostradio
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.graphics.drawable.Drawable
+import android.view.View
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+fun Context.dp(v: Int): Int = (v * resources.displayMetrics.density).roundToInt()
+fun Context.dpf(v: Float): Float = v * resources.displayMetrics.density
+
+/** Caixa com borda, cantos redondos ou cortados, barra lateral e sombra deslocada. */
+class BoxDrawable(
+    private val fill: Int,
+    private val stroke: Int = 0,
+    private val strokeW: Float = 0f,
+    private val radius: Float = 0f,
+    private val cutTopLeft: Float = 0f,
+    private val cutBottomRight: Float = 0f,
+    private val barLeft: Float = 0f,
+    private val barRight: Float = 0f,
+    private val barColor: Int = 0,
+    private val shadow: Float = 0f,
+    private val shadowColor: Int = 0,
+) : Drawable() {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun shape(r: RectF): Path {
+        val path = Path()
+        if (cutTopLeft > 0f || cutBottomRight > 0f) {
+            path.moveTo(r.left + cutTopLeft, r.top)
+            path.lineTo(r.right, r.top)
+            path.lineTo(r.right, r.bottom - cutBottomRight)
+            path.lineTo(r.right - cutBottomRight, r.bottom)
+            path.lineTo(r.left, r.bottom)
+            path.lineTo(r.left, r.top + cutTopLeft)
+            path.close()
+        } else {
+            path.addRoundRect(r, radius, radius, Path.Direction.CW)
+        }
+        return path
+    }
+
+    override fun draw(c: Canvas) {
+        val b = RectF(bounds)
+        b.right -= shadow; b.bottom -= shadow
+        if (shadow > 0f) {
+            p.style = Paint.Style.FILL; p.color = shadowColor
+            val s = RectF(b); s.offset(shadow, shadow)
+            c.drawPath(shape(s), p)
+        }
+        p.style = Paint.Style.FILL; p.color = fill
+        val path = shape(b)
+        c.drawPath(path, p)
+        if (barLeft > 0f || barRight > 0f) {
+            c.save(); c.clipPath(path)
+            p.color = barColor
+            if (barLeft > 0f) c.drawRect(b.left, b.top, b.left + barLeft, b.bottom, p)
+            if (barRight > 0f) c.drawRect(b.right - barRight, b.top, b.right, b.bottom, p)
+            c.restore()
+        }
+        if (strokeW > 0f && stroke != 0) {
+            p.style = Paint.Style.STROKE; p.strokeWidth = strokeW; p.color = stroke
+            val i = RectF(b); i.inset(strokeW / 2, strokeW / 2)
+            c.drawPath(shape(i), p)
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(cf: ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+/** Relevo estilo Windows 98 / botão de pedra: claro em cima à esquerda, escuro embaixo à direita. */
+class BevelDrawable(
+    private val fill: Int,
+    private val light: Int,
+    private val dark: Int,
+    private val w: Float,
+    private val inset: Boolean = false,
+) : Drawable() {
+    private val p = Paint()
+    override fun draw(c: Canvas) {
+        val b = bounds
+        p.color = fill; c.drawRect(b, p)
+        val tl = if (inset) dark else light
+        val br = if (inset) light else dark
+        p.color = tl
+        c.drawRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.top + w, p)
+        c.drawRect(b.left.toFloat(), b.top.toFloat(), b.left + w, b.bottom.toFloat(), p)
+        p.color = br
+        c.drawRect(b.left.toFloat(), b.bottom - w, b.right.toFloat(), b.bottom.toFloat(), p)
+        c.drawRect(b.right - w, b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), p)
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(cf: ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.OPAQUE
+}
+
+/** Fundo da tela: listras, scanlines, xadrez de terra, céu do Frutiger... */
+class BgDrawable(private val t: GTheme, private val density: Float) : Drawable() {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    override fun draw(c: Canvas) {
+        val b = bounds
+        val w = b.width().toFloat(); val h = b.height().toFloat()
+        p.shader = null; p.color = t.bg; c.drawRect(b, p)
+        when (t.bgStyle) {
+            BgStyle.PLAIN, BgStyle.DESKTOP -> {}
+            BgStyle.STRIPES -> {
+                p.color = t.bg2
+                var y = 0f; val step = 28f * density
+                while (y < h) { c.drawRect(0f, y, w, y + density, p); y += step }
+            }
+            BgStyle.SCANLINES -> {
+                p.color = t.bg2
+                var y = 0f; val step = 3f * density
+                while (y < h) { c.drawRect(0f, y, w, y + density, p); y += step }
+            }
+            BgStyle.CHECKER -> {
+                p.color = t.bg2
+                val s = 12f * density
+                var yy = 0; var y = 0f
+                while (y < h) {
+                    var x = if (yy % 2 == 0) 0f else s
+                    while (x < w) { c.drawRect(x, y, x + s, y + s, p); x += 2 * s }
+                    y += s; yy++
+                }
+                // faixa de grama no topo
+                p.color = 0xFF5A9A2E.toInt(); c.drawRect(0f, 0f, w, 6 * density, p)
+            }
+            BgStyle.SKY -> {
+                p.shader = LinearGradient(0f, 0f, 0f, h * 0.8f,
+                    intArrayOf(0xFF5FB8EC.toInt(), 0xFFB8E4FA.toInt(), 0xFFE9F8FF.toInt()),
+                    floatArrayOf(0f, 0.65f, 1f), Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, w, h * 0.8f, p)
+                p.shader = LinearGradient(0f, h * 0.8f, 0f, h,
+                    0xFF8FD16A.toInt(), 0xFF4FA83A.toInt(), Shader.TileMode.CLAMP)
+                c.drawRect(0f, h * 0.8f, w, h, p)
+                p.shader = null
+                // bolhas
+                p.color = 0x66FFFFFF
+                c.drawCircle(w * 0.78f, h * 0.62f, 34 * density, p)
+                c.drawCircle(w * 0.14f, h * 0.55f, 20 * density, p)
+                c.drawCircle(w * 0.48f, h * 0.7f, 13 * density, p)
+            }
+        }
+    }
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(cf: ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.OPAQUE
+}
+
+/** Medidor do "sinal" (a cota do dia) no estilo de cada tema. */
+class MeterView(ctx: Context, private val t: GTheme) : View(ctx) {
+    var level = 1f
+        set(v) { field = v.coerceIn(0f, 1f); invalidate() }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val d = ctx.resources.displayMetrics.density
+
+    init {
+        p.typeface = t.typeface(ctx)
+        contentDescription = "Sinal"
+    }
+
+    override fun onMeasure(wSpec: Int, hSpec: Int) {
+        val w = when (t.meter) {
+            MeterStyle.BARS -> 30; MeterStyle.PIXELS -> 64; MeterStyle.TEXT -> 120; else -> 80
+        }
+        setMeasuredDimension((w * d).toInt(), (22 * d).toInt())
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val pct = (level * 100).roundToInt()
+        contentDescription = "Sinal $pct%"
+        when (t.meter) {
+            MeterStyle.BARS -> {
+                val on = (level * 4).let { if (it > 0f && it < 1f) 1 else it.roundToInt() }
+                val bw = 5 * d; val gap = 3 * d
+                for (i in 0 until 4) {
+                    p.color = if (i < on) t.meterOn else t.meterOff
+                    val bh = (8 + i * 4) * d
+                    val x = i * (bw + gap)
+                    c.drawRect(x, h - bh, x + bw, h, p)
+                }
+            }
+            MeterStyle.BAR -> {
+                val top = h * 0.3f; val bot = h * 0.7f
+                p.color = t.meterOff; c.drawRect(0f, top, w, bot, p)
+                p.color = t.meterOn; c.drawRect(0f, top, w * level, bot, p)
+            }
+            MeterStyle.SEGMENTS -> {
+                p.color = t.meterOff; c.drawRect(0f, h * 0.2f, w, h * 0.8f, p)
+                val segs = 8; val sw = (w - 2 * d) / segs
+                p.color = t.meterOn
+                for (i in 0 until (level * segs).roundToInt()) {
+                    c.drawRect(d + i * sw + d, h * 0.2f + 2 * d, d + (i + 1) * sw, h * 0.8f - 2 * d, p)
+                }
+            }
+            MeterStyle.PIXELS -> {
+                val n = 5; val s = 10 * d; val gap = 2 * d
+                for (i in 0 until n) {
+                    p.color = if (i < (level * n).roundToInt()) t.meterOn else t.meterOff
+                    val x = i * (s + gap)
+                    c.drawRect(x, (h - s) / 2, x + s, (h + s) / 2, p)
+                }
+            }
+            MeterStyle.TEXT -> {
+                val filled = (level * 8).roundToInt()
+                val s = "[" + "█".repeat(filled) + "░".repeat(8 - filled) + "] " + "$pct%"
+                p.color = t.meterOn
+                p.textSize = 13 * d
+                p.textAlign = Paint.Align.RIGHT
+                c.drawText(s, w, h * 0.72f, p)
+            }
+        }
+    }
+}
+
+/** Avatar: foto (se tiver) ou inicial, recortado no formato do tema. */
+class AvatarView(ctx: Context, private val shape: AvatarShape, private val sizeDp: Int) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var bmp: Bitmap? = null
+    private var letter = "?"
+    private var color = 0xFFFF2A6D.toInt()
+    var typeface: Typeface = Typeface.DEFAULT_BOLD
+
+    fun set(name: String, color: Int, bitmap: Bitmap?) {
+        letter = name.trim().take(1).uppercase().ifBlank { "?" }
+        this.color = color; bmp = bitmap
+        contentDescription = name
+        invalidate()
+    }
+
+    override fun onMeasure(w: Int, h: Int) {
+        val s = (sizeDp * resources.displayMetrics.density).toInt()
+        setMeasuredDimension(s, s)
+    }
+
+    private fun path(w: Float, h: Float): Path {
+        val path = Path()
+        when (shape) {
+            AvatarShape.CIRCLE -> path.addCircle(w / 2, h / 2, min(w, h) / 2, Path.Direction.CW)
+            AvatarShape.SQUARE -> path.addRect(0f, 0f, w, h, Path.Direction.CW)
+            AvatarShape.HEX -> {
+                val r = min(w, h) / 2; val cx = w / 2; val cy = h / 2
+                for (i in 0 until 6) {
+                    val a = Math.toRadians((60.0 * i))
+                    val x = cx + r * cos(a).toFloat(); val y = cy + r * sin(a).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+            }
+        }
+        return path
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val path = path(w, h)
+        val b = bmp
+        if (b != null) {
+            val shader = BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            val scale = maxOf(w / b.width, h / b.height)
+            val m = Matrix(); m.setScale(scale, scale)
+            m.postTranslate((w - b.width * scale) / 2, (h - b.height * scale) / 2)
+            shader.setLocalMatrix(m)
+            p.shader = shader; c.drawPath(path, p); p.shader = null
+        } else {
+            p.color = color; c.drawPath(path, p)
+            p.color = 0xFFFFFFFF.toInt()
+            p.typeface = typeface
+            p.textSize = h * 0.45f
+            p.textAlign = Paint.Align.CENTER
+            val bounds = Rect(); p.getTextBounds(letter, 0, letter.length, bounds)
+            c.drawText(letter, w / 2, h / 2 + bounds.height() / 2f, p)
+        }
+    }
+}

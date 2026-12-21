@@ -1,0 +1,138 @@
+package com.mitz.ghostradio
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Lista de contatos (as personagens), estilo WhatsApp. */
+class MainActivity : Activity() {
+    private lateinit var list: LinearLayout
+    private lateinit var t: GTheme
+
+    override fun onResume() {
+        super.onResume()
+        build()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+    }
+
+    private fun build() {
+        val prefs = Prefs(this)
+        t = Themes.get(prefs.appTheme)
+        styleBars(t)
+
+        val root = FrameLayout(this).apply { background = BgDrawable(t, resources.displayMetrics.density) }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(col, FrameLayout.LayoutParams(-1, -1))
+
+        // Cabeçalho
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = panelBg(t)
+            setPadding(dp(16), dp(12), dp(8), dp(12))
+        }
+        header.addView(tv(t, t.fmt(t.title), size = t.textSize * 1.15f, color = t.panelText, bold = true),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(tv(t, "⚙", size = 22f, color = t.panelText).apply {
+            gravity = Gravity.CENTER; minWidth = dp(48); minHeight = dp(48)
+            contentDescription = "Ajustes"
+            setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
+        })
+        col.addView(header, LinearLayout.LayoutParams(-1, -2).apply {
+            val m = dp(t.panelMargin); setMargins(m, m, m, 0)
+        })
+
+        // Sinal do dia
+        val usage = tv(t, t.fmt("Sinal hoje · Gemini ${prefs.remaining(Engines.GEMINI)}/${prefs.geminiLimit} · " +
+            "Groq ${prefs.remaining(Engines.GROQ)}/${prefs.groqLimit} · zera às ${Prefs.resetTimeLocal()}"),
+            size = t.labelSize.coerceAtLeast(10f), color = t.sub)
+        usage.setPadding(dp(16), dp(8), dp(16), dp(4))
+        col.addView(usage)
+
+        list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(4), dp(12), dp(96))
+        }
+        val scroll = ScrollView(this).apply { addView(list) }
+        col.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
+        fillList()
+
+        // Botão de novo contato
+        val add = button(t, "+") { startActivity(Intent(this, ContactActivity::class.java)) }.apply {
+            textSize = 26f; contentDescription = "Novo contato"
+        }
+        root.addView(add, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.BOTTOM or Gravity.END).apply {
+            setMargins(0, 0, dp(20), dp(24))
+        })
+
+        setContentView(root)
+    }
+
+    private fun fillList() {
+        val db = Db.get(this)
+        val brain = Brain(this)
+        val contacts = db.contacts()
+        list.removeAllViews()
+        if (contacts.isEmpty()) {
+            list.addView(tv(t, t.fmt("Nenhuma frequência sintonizada ainda.\nToque no + pra salvar a primeira personagem."),
+                color = t.sub).apply { gravity = Gravity.CENTER; setPadding(dp(16), dp(48), dp(16), dp(16)) })
+            return
+        }
+        val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        contacts.forEach { c ->
+            val ct = Themes.get(c.theme)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = if (t.panelBevel) BevelDrawable(t.panel, 0xFFFFFFFF.toInt(), 0xFF404040.toInt(), dpf(2f))
+                else BoxDrawable(t.inFill.takeIf { android.graphics.Color.alpha(it) > 0 } ?: t.panel,
+                    t.inStroke, dpf(t.inStrokeW.coerceAtMost(2).toFloat()), dpf(t.radius.toFloat()),
+                    barLeft = dpf(t.inBar.toFloat()), barColor = t.inBarColor)
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                isClickable = true
+                setOnClickListener {
+                    startActivity(Intent(this@MainActivity, ChatActivity::class.java).putExtra("id", c.id))
+                }
+                setOnLongClickListener {
+                    startActivity(Intent(this@MainActivity, ContactActivity::class.java).putExtra("id", c.id)); true
+                }
+            }
+            val av = AvatarView(this, ct.avatarShape, 52).apply {
+                typeface = ct.typeface(context)
+                set(c.name, c.color, Avatars.load(c.avatar))
+            }
+            row.addView(av)
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
+            val inText = if (t.panelBevel) t.panelText else t.inText
+            texts.addView(tv(t, c.name, color = inText, bold = true))
+            val last = db.lastMsg(c.id)
+            val preview = when {
+                brain.isAsleep(c) -> "💤 dormindo · volta às ${Prefs.resetTimeLocal()}"
+                last == null -> c.status.ifBlank { "nova frequência" }
+                last.role == "user" -> "Você: ${last.text}"
+                else -> last.text
+            }
+            texts.addView(tv(t, preview, size = (t.textSize * 0.8f).coerceAtLeast(9f), color = t.sub).apply {
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            })
+            row.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+            if (last != null) row.addView(tv(t, fmt.format(Date(last.ts)), size = t.labelSize, color = t.sub))
+            list.addView(row, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            })
+        }
+    }
+}
