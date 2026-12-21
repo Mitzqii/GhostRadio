@@ -121,11 +121,20 @@ class Brain(private val ctx: Context) {
         }
 
         val system = buildSystem(c, notes)
-        val reply = Engines.ask(prefs, active, system, turns, high = high)
+        var reply = Engines.ask(prefs, active, system, turns, high = high)
+        var engineUsed = active
+        // Servidor lotado (erro 5xx): em vez de travar a cena, ela fala pelo outro motor desta vez.
+        if (reply is Reply.Busy && reply.overloaded) {
+            val other = Engines.other(active)
+            if (canUse(other)) {
+                val r2 = Engines.ask(prefs, other, system, turns, high = high)
+                if (r2 is Reply.Ok) { reply = r2; engineUsed = other }
+            }
+        }
 
         return when (reply) {
             is Reply.Ok -> {
-                prefs.countUse(active)
+                prefs.countUse(engineUsed)
                 val parts = splitBubbles(reply.text)
                 parts.forEach { db.addMsg(c.id, "ai", it) }
                 if (sleepsAfter) goToSleep(db.contact(c.id) ?: c)

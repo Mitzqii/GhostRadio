@@ -233,7 +233,7 @@ class ChatActivity : Activity() {
                             ui.postDelayed({ if (!isFinishing) ask(high, 1) }, wait * 1000L)
                         } else {
                             setTyping(false)
-                            toast("Sinal com chiado: espera um minutinho e toca em ⋮ › Tentar de novo")
+                            toast("Sinal com chiado (servidor lotado ou limite por minuto): espera um pouco e toca em ⋮ › Tentar de novo")
                         }
                     }
                     is Outcome.Error -> { setTyping(false); reload(); toast(out.message) }

@@ -13,7 +13,7 @@ sealed class Reply {
     /** Cota do dia acabou nesse motor. */
     object DayOver : Reply()
     /** Limite por minuto: é só esperar um pouco. waitSec é o que o servidor sugeriu (ou um palpite). */
-    data class Busy(val waitSec: Int) : Reply()
+    data class Busy(val waitSec: Int, val overloaded: Boolean = false) : Reply()
     data class Fail(val message: String) : Reply()
 }
 
@@ -59,6 +59,7 @@ object Engines {
             mapOf("x-goog-api-key" to prefs.geminiKey), body
         )
         if (code == 429) return if (isDaily(text)) Reply.DayOver else Reply.Busy(retryAfter ?: 20)
+        if (code == 500 || code == 502 || code == 503 || code == 504) return Reply.Busy(retryAfter ?: 8, overloaded = true)
         if (code !in 200..299) return Reply.Fail("Gemini $code: ${errMsg(text)}")
 
         val json = JSONObject(text)
@@ -114,6 +115,7 @@ object Engines {
             val r = post(url, auth, body(false)); code = r.first; text = r.second; retryAfter = r.third
         }
         if (code == 429) return if (isDaily(text)) Reply.DayOver else Reply.Busy(retryAfter ?: 20)
+        if (code == 500 || code == 502 || code == 503 || code == 504) return Reply.Busy(retryAfter ?: 8, overloaded = true)
         if (code == 413 || (code == 400 && text.contains("too large", true))) {
             return Reply.Busy(retryAfter ?: 30)
         }
