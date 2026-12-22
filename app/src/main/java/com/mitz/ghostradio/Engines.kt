@@ -34,8 +34,9 @@ object Engines {
     } catch (e: java.net.SocketTimeoutException) {
         // Demorou demais pra responder: quase sempre é servidor sobrecarregado.
         Reply.Busy(5, overloaded = true)
-    } catch (e: java.net.UnknownHostException) {
-        Reply.Fail("sem internet")
+    } catch (e: java.io.IOException) {
+        // Internet piscou (Wi-Fi fraco, troca pro 4G...): trata como chiado e tenta de novo.
+        Reply.Busy(4)
     } catch (e: Exception) {
         Reply.Fail("sem conexão (${e.javaClass.simpleName})")
     }

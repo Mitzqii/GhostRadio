@@ -68,7 +68,14 @@ class Prefs(ctx: Context) {
     }
 
     /** O servidor disse que a cota do dia acabou: confia nele, mesmo se a conta local discordar. */
-    fun markExhausted(engine: String) = put("exhausted_$engine", today())
+    fun markExhausted(engine: String) {
+        put("exhausted_$engine", today())
+        // Aprende o limite de verdade: se o servidor fechou antes do número configurado, ajusta.
+        val u = used(engine)
+        if (u in 5 until limit(engine)) {
+            if (engine == Engines.GROQ) groqLimit = u else geminiLimit = u
+        }
+    }
     fun isExhausted(engine: String) = s("exhausted_$engine", "") == today()
 
     fun hasKey(engine: String) = key(engine).isNotBlank()
