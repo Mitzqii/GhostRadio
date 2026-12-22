@@ -49,10 +49,14 @@ class Prefs(ctx: Context) {
 
     // ---------- cota ----------
 
-    fun used(engine: String): Int = i("used_${engine}_${today()}", 0)
+    /** A cota grátis é por modelo: trocar de modelo começa um contador novo. */
+    private fun model(engine: String) = if (engine == Engines.GROQ) groqModel else geminiModel
+    private fun qk(engine: String) = "${engine}_${model(engine)}_${today()}"
+
+    fun used(engine: String): Int = i("used_${qk(engine)}", 0)
 
     fun countUse(engine: String) {
-        val k = "used_${engine}_${today()}"
+        val k = "used_${qk(engine)}"
         p.edit().putInt(k, p.getInt(k, 0) + 1).apply()
     }
 
@@ -69,14 +73,14 @@ class Prefs(ctx: Context) {
 
     /** O servidor disse que a cota do dia acabou: confia nele, mesmo se a conta local discordar. */
     fun markExhausted(engine: String) {
-        put("exhausted_$engine", today())
+        put("exhausted_$engine", qk(engine))
         // Aprende o limite de verdade: se o servidor fechou antes do número configurado, ajusta.
         val u = used(engine)
         if (u in 5 until limit(engine)) {
             if (engine == Engines.GROQ) groqLimit = u else geminiLimit = u
         }
     }
-    fun isExhausted(engine: String) = s("exhausted_$engine", "") == today()
+    fun isExhausted(engine: String) = s("exhausted_$engine", "") == qk(engine)
 
     fun hasKey(engine: String) = key(engine).isNotBlank()
 

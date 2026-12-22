@@ -46,7 +46,8 @@ class Brain(private val ctx: Context) {
         return null
     }
 
-    fun isAsleep(c: Contact): Boolean = c.sleptOn == Prefs.today()
+    /** Dormindo = foi dormir hoje E continua sem motor disponível (trocar de modelo ou pôr a chave da reserva acorda ela). */
+    fun isAsleep(c: Contact): Boolean = c.sleptOn == Prefs.today() && activeEngine(c) == null
 
     fun send(contactId: Long, forceHigh: Boolean = false, retried: Boolean = false): Outcome {
         val c = db.contact(contactId) ?: return Outcome.Error("contato não encontrado")
@@ -58,7 +59,7 @@ class Brain(private val ctx: Context) {
         }
 
         // Acordou depois de ter ido dormir num dia anterior?
-        if (c.sleptOn.isNotBlank() && c.sleptOn != today) {
+        if (c.sleptOn.isNotBlank() && (c.sleptOn != today || activeEngine(c) != null)) {
             notes.add("Um novo dia começou. Você tinha saído/dormido e acabou de voltar: retome a conversa com naturalidade, do jeito da sua personagem.")
             c.sleptOn = ""; db.save(c)
         }
@@ -169,7 +170,7 @@ class Brain(private val ctx: Context) {
      */
     fun spontaneous(contactId: Long): Outcome {
         val c = db.contact(contactId) ?: return Outcome.Error("contato não encontrado")
-        if (c.sleptOn.isNotBlank() && c.sleptOn != Prefs.today()) { c.sleptOn = ""; db.save(c) }
+        if (c.sleptOn.isNotBlank() && (c.sleptOn != Prefs.today() || activeEngine(c) != null)) { c.sleptOn = ""; db.save(c) }
         if (isAsleep(c)) return Outcome.Asleep
         val active = activeEngine(c) ?: return Outcome.Asleep
         if (prefs.remaining(active) <= 3) return Outcome.Error("cota baixa")
