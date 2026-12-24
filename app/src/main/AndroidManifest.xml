@@ -33,9 +33,18 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
+            android:name=".GroupActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <receiver
+            android:name=".SpontAlarm"
+            android:exported="false" />
+
         <service
             android:name=".ProactiveJob"
             android:exported="false"

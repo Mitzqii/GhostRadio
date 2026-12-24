@@ -143,25 +143,122 @@ class Brain(private val ctx: Context) {
         }
     }
 
+    /** Quem falou: tu, a personagem do chat, ou (em grupo) a personagem que mandou aquela fala. */
+    private fun speakerName(m: Msg, c: Contact): String =
+        if (m.role == "user") prefs.userName
+        else if (m.speaker != 0L) db.contact(m.speaker)?.name ?: c.name
+        else c.name
+
     /** Figurinha vira texto: a IA só "vê" a descrição, nunca a imagem. */
     private fun asText(m: Msg, c: Contact): String = when (m.kind) {
-        "sticker" -> "~${if (m.role == "user") prefs.userName else c.name} enviou uma figurinha: ${m.text}"
+        "sticker" -> "~${speakerName(m, c)} enviou uma figurinha: ${m.text}"
         else -> m.text
     }
 
-    /** O histórico recente que cabe no orçamento do motor. */
-    private fun recentTurns(c: Contact, engine: String): List<Turn> {
+    /**
+     * O histórico recente que cabe no orçamento do motor.
+     * Em grupo (me != null): as falas da própria personagem são dela; as dos outros chegam como "Nome: texto".
+     */
+    private fun recentTurns(c: Contact, engine: String, me: Contact? = null): List<Turn> {
         val history = db.messages(c.id).filter { it.role != "sys" && it.id > c.summarizedUpTo }
         val turns = ArrayList<Turn>()
         var used = 0
         for (m in history.asReversed()) {
-            val text = asText(m, c)
+            val mine = if (me == null) m.role == "ai" else (m.role == "ai" && m.speaker == me.id)
+            val base = asText(m, c)
+            val text = if (me != null && !mine && m.kind != "sticker") "${speakerName(m, c)}: $base" else base
             val t = tokens(text)
             if (used + t > budget(engine) && turns.isNotEmpty()) break
             used += t
-            turns.add(0, Turn(if (m.role == "user") "user" else "ai", text))
+            turns.add(0, Turn(if (mine) "ai" else "user", text))
         }
         return turns
+    }
+
+    /** Bilhetinhos sobre o fim da cota. Devolve (bilhetes, vai dormir depois desta fala?). */
+    private fun quotaNotes(c: Contact, active: String, inGroup: Boolean): Pair<List<String>, Boolean> {
+        val notes = ArrayList<String>()
+        val rem = prefs.remaining(active)
+        val reserveLater = active == c.engine && staysAwake(c) && canUse(Engines.other(c.engine))
+        val where = if (inGroup) "o grupo" else "a conversa"
+        if (active == c.engine && rem == 1 && reserveLater) {
+            notes.add("Você está ficando cansada, mas decidiu ficar acordada mais um pouco: nesta resposta, invente uma desculpa natural, do seu jeito, para continuar (ex.: vai passar um café, perdeu o sono). Não mencione nada técnico.")
+        } else if (!reserveLater && rem == 2) {
+            notes.add("Você vai precisar sair em breve: sem anunciar, comece a encaminhar $where para uma pausa natural.")
+        } else if (!reserveLater && rem == 1) {
+            notes.add("Esta é a sua ÚLTIMA mensagem de hoje. Despeça-se de $where de forma natural e no personagem (sono, precisa sair, resolver algo) e diga que volta depois. Não mencione nada técnico.")
+        }
+        return notes to (rem == 1 && !reserveLater)
+    }
+
+    /**
+     * Grupo: cada personagem responde com a própria personalidade, memória e motor.
+     * Quem responde: quem foi chamada pelo nome; senão, uma no sorteio (às vezes duas).
+     */
+    fun groupSend(groupId: Long, forceHigh: Boolean = false): Outcome {
+        val g = db.contact(groupId) ?: return Outcome.Error("grupo não encontrado")
+        if (!prefs.hasKey(Engines.GEMINI) && !prefs.hasKey(Engines.GROQ)) {
+            return Outcome.Error("coloca tua chave de API nos Ajustes primeiro")
+        }
+        val members = g.memberIds().mapNotNull { db.contact(it) }.filter { !it.isGroup }
+        if (members.isEmpty()) return Outcome.Error("o grupo não tem personagens")
+        members.forEach { m ->
+            if (m.sleptOn.isNotBlank() && (m.sleptOn != Prefs.today() || activeEngine(m) != null)) { m.sleptOn = ""; db.save(m) }
+        }
+        val awake = members.filter { !isAsleep(it) && activeEngine(it) != null }
+        if (awake.isEmpty()) return Outcome.Asleep
+
+        val all = db.messages(g.id)
+        val lastUser = all.lastOrNull { it.role == "user" }
+        val userText = lastUser?.text ?: ""
+        val lower = userText.lowercase()
+        val mentioned = awake.filter { lower.contains(it.name.lowercase()) }
+        // Quem já respondeu depois da tua última mensagem não fala de novo (útil no "tentar de novo").
+        val responders = if (mentioned.isNotEmpty()) mentioned.take(2) else {
+            val pool = awake.shuffled()
+            if (pool.size > 1 && Math.random() < 0.4) pool.take(2) else pool.take(1)
+        }
+
+        var sent = 0
+        var lastProblem: Outcome? = null
+        for (r in responders) {
+            val active = activeEngine(r) ?: continue
+            val (notes, sleepsAfter) = quotaNotes(r, active, inGroup = true)
+            maybeSummarize(g, active)
+            val turns = recentTurns(db.contact(g.id) ?: g, active, me = r)
+            val others = members.filter { it.id != r.id }.joinToString(", ") { it.name }
+            val groupNote = "Você está num grupo de mensagens chamado \"${g.name}\" com ${prefs.userName}" +
+                (if (others.isNotBlank()) " e $others" else "") + ". Responda só como ${r.name}: uma fala curta sua, " +
+                "podendo reagir ao que os outros disseram. Nunca escreva falas dos outros e não ponha o seu nome antes da fala."
+            val high = when (r.depth) {
+                Contact.DEPTH_HIGH -> true
+                Contact.DEPTH_MEDIUM -> forceHigh
+                else -> forceHigh || autoHigh(userText, notes.isNotEmpty())
+            }
+            val system = buildSystem(r, notes + groupNote, chat = db.contact(g.id) ?: g)
+            var reply = Engines.ask(prefs, active, system, turns, high = high)
+            var used = active
+            if (reply is Reply.Busy && reply.overloaded) {
+                val other = Engines.other(active)
+                if (canUse(other)) {
+                    val r2 = Engines.ask(prefs, other, system, turns, high = high)
+                    if (r2 is Reply.Ok) { reply = r2; used = other }
+                }
+            }
+            when (reply) {
+                is Reply.Ok -> {
+                    prefs.countUse(used)
+                    val text = reply.text.replace(Regex("^\\s*${Regex.escape(r.name)}\\s*:\\s*", RegexOption.IGNORE_CASE), "")
+                    splitBubbles(text).forEach { db.addMsg(g.id, "ai", it, speaker = r.id) }
+                    sent++
+                    if (sleepsAfter) goToSleep(db.contact(r.id) ?: r, chatId = g.id)
+                }
+                is Reply.DayOver -> { prefs.markExhausted(active); lastProblem = Outcome.Asleep }
+                is Reply.Busy -> lastProblem = Outcome.Busy(reply.waitSec)
+                is Reply.Fail -> lastProblem = Outcome.Error("${r.name}: ${reply.message}")
+            }
+        }
+        return if (sent > 0) Outcome.Sent(sent) else lastProblem ?: Outcome.Error("ninguém respondeu")
     }
 
     /**
@@ -186,8 +283,10 @@ class Brain(private val ctx: Context) {
         }
         turns.add(Turn("user", "(Bastidor, não comente isto: ${prefs.userName} não mandou nada novo. $gap " +
             "Se fizer sentido pra sua personagem, mande AGORA uma mensagem espontânea puxando assunto: " +
-            "contar algo do seu dia, provocar, sentir falta, perguntar algo, retomar algo da conversa. " +
-            "Seja natural e curta, e nunca diga que é uma mensagem espontânea.)"))
+            (if (c.spontHint.isNotBlank()) "de preferência sobre isto: ${c.spontHint}. "
+             else "contar algo do seu dia, provocar, sentir falta, perguntar algo, retomar algo da conversa. ") +
+            "Seja natural. Pode mandar de 1 a 3 mensagens curtas seguidas, como gente digitando, separadas por uma linha em branco. " +
+            "Nunca diga que é uma mensagem espontânea.)"))
 
         val reply = Engines.ask(prefs, active, buildSystem(c, emptyList()), turns, high = false)
         return when (reply) {
@@ -203,9 +302,9 @@ class Brain(private val ctx: Context) {
         }
     }
 
-    private fun goToSleep(c: Contact) {
+    private fun goToSleep(c: Contact, chatId: Long = c.id) {
         c.sleptOn = Prefs.today(); db.save(c)
-        db.addMsg(c.id, "sys", "${c.name} saiu da frequência · volta às ${Prefs.resetTimeLocal()}")
+        db.addMsg(chatId, "sys", "${c.name} saiu da frequência · volta às ${Prefs.resetTimeLocal()}")
     }
 
     /** Porteiro: decide sozinho quando a mensagem merece o raciocínio mais caprichado. */
@@ -214,7 +313,7 @@ class Brain(private val ctx: Context) {
         return specialMoment || text.length > 160 || (text.contains('?') && words > 6) || text.trimStart().startsWith("*")
     }
 
-    private fun buildSystem(c: Contact, notes: List<String>): String {
+    private fun buildSystem(c: Contact, notes: List<String>, chat: Contact = c): String {
         val now = SimpleDateFormat("EEEE, dd/MM/yyyy, HH:mm", Locale("pt", "BR")).format(Date())
         val sb = StringBuilder()
         sb.append("Você é ${c.name}. Fale SEMPRE como ${c.name}, em português do Brasil, de forma natural e humana, como numa conversa de mensagens. ")
@@ -224,7 +323,8 @@ class Brain(private val ctx: Context) {
         sb.append("# Com quem você está falando\nNome: ${prefs.userName}\n")
         if (prefs.profile.isNotBlank()) sb.append(prefs.profile).append("\n")
         sb.append("\n")
-        if (c.summary.isNotBlank()) sb.append("# O que já aconteceu entre vocês (resumo)\n").append(c.summary).append("\n\n")
+        if (chat.summary.isNotBlank()) sb.append(if (chat.isGroup) "# O que já aconteceu no grupo (resumo)\n" else "# O que já aconteceu entre vocês (resumo)\n")
+            .append(chat.summary).append("\n\n")
         sb.append("# Estilo\nRespostas ${prefs.replyStyle}. Sempre termine as frases; nunca pare no meio de uma ideia. ")
         sb.append("Não escreva o seu nome antes da fala.\n\n")
         sb.append("# Bastidor (nunca comente isto)\nHoje é $now. Use a data e a hora só se o assunto pedir; não mencione do nada.\n")
@@ -245,7 +345,7 @@ class Brain(private val ctx: Context) {
         var size = 0
         val picked = ArrayList<Msg>()
         for (m in chunk) {
-            val line = (if (m.role == "user") prefs.userName else c.name) + ": " + asText(m, c) + "\n"
+            val line = speakerName(m, c) + ": " + asText(m, c) + "\n"
             if (size + tokens(line) > budget(engine) / 2 && picked.isNotEmpty()) break
             transcript.append(line); size += tokens(line); picked.add(m)
         }

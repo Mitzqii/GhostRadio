@@ -21,6 +21,7 @@ class ContactActivity : Activity() {
     private var pendingAvatar: String? = null
     private var pendingWall: String? = null
     private lateinit var proactive: Chips
+    private lateinit var spontHint: EditText
     private lateinit var wallLabel: TextView
 
     private lateinit var name: EditText
@@ -134,10 +135,14 @@ class ContactActivity : Activity() {
         depth = Chips(this, t, listOf("0" to "Médio", "1" to "Alto", "2" to "Automático"), c.depth.toString())
         col.addView(depth.view)
 
-        section(col, "Mensagens espontâneas", "Ela te manda mensagem sozinha ao longo do dia (fora do horário de silêncio). Cada uma gasta 1 da cota.")
-        proactive = Chips(this, t, listOf("0" to "Nunca", "1" to "Raramente", "2" to "Às vezes", "3" to "Grudenta"),
-            c.proactive.toString())
-        col.addView(proactive.view)
+        section(col, "Mensagens espontâneas", "De quanto em quanto tempo ela te chama sozinha. É aproximado: ~30 min pode virar 25, 40, 32... Fora do horário de silêncio. Cada rodada gasta 1 da cota.")
+        val nearest = Proactive.intervals.minByOrNull { kotlin.math.abs(it.first - c.spontEvery) }?.first ?: 120
+        proactive = Chips(this, t, Proactive.intervals.map { it.first.toString() to it.second }, nearest.toString())
+        proactive.view.children().forEach { (it.layoutParams as LinearLayout.LayoutParams).apply { width = -2; weight = 0f } }
+        col.addView(HorizontalScrollView(this).apply { addView(proactive.view); isHorizontalScrollBarEnabled = false })
+        spontHint = field(t, "Sobre o que ela puxa assunto (opcional): ex.: manda bom dia, conta da missão, pergunta do meu dia",
+            c.spontHint, lines = 2)
+        col.addView(spontHint, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         section(col, "Papel de parede desta conversa", "Vazio = usa o do app.")
         wallLabel = tv(t, "", size = t.labelSize.coerceAtLeast(11f), color = t.sub)
@@ -239,11 +244,15 @@ class ContactActivity : Activity() {
         c.color = currentColor()
         pendingAvatar?.let { c.avatar = it }
         pendingWall?.let { c.wallpaper = it }
-        c.proactive = proactive.value.toInt()
+        val every = proactive.value.toInt()
+        if (every != c.spontEvery) c.spontNext = 0
+        c.spontEvery = every
+        c.spontHint = spontHint.text.toString().trim()
         if (!isNew) c.summary = summary.text.toString().trim()
         if (isNew) c.lastTs = System.currentTimeMillis()
         db.save(c)
         if (isNew && c.greeting.isNotBlank()) db.addMsg(c.id, "ai", c.greeting)
+        Proactive.armAlarm(this)
         if (isNew) startActivity(Intent(this, ChatActivity::class.java).putExtra("id", c.id))
         finish()
     }

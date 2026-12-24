@@ -22,6 +22,12 @@ Um "WhatsApp" de personagens com IA. Cada contato é uma personagem com personal
 - Respostas com parágrafos viram vários balões.
 - Limite por minuto ("chiado no sinal"): o app espera e tenta de novo sozinho uma vez.
 
+## Novidades da 1.2
+- **Grupos**: no + escolhe "Novo grupo", dá nome, foto, tema e marca as personagens. Cada uma responde com a própria personalidade, memória e motor. Chama alguém pelo nome pra ela responder; senão uma (às vezes duas) responde no sorteio. Cada balão mostra quem falou.
+- **Cadência das espontâneas**: no contato, escolhe ~30 min, ~1 h, ~2 h, ~4 h ou ~8 h. É aproximado (30 min vira 25, 40, 32...). Ela pode mandar várias mensagens seguidas, e depois de duas rodadas no vácuo espera tu responder.
+- **Assunto das espontâneas**: campo opcional no contato ("manda bom dia", "conta da missão"...).
+- **Editar mensagens**: segura qualquer mensagem › Editar.
+
 ## Novidades da 1.1
 - **Mensagens espontâneas**: a personagem te chama sozinha ao longo do dia (Nunca / Raramente / Às vezes / Grudenta, no contato). Respeita o horário de silêncio dos Ajustes, não manda outra se tu deixou a última no vácuo e chega como notificação. Libera o app em *Ajustes › Liberar bateria* pra Samsung não matar ele em segundo plano.
 - **Papel de parede**: um pro app inteiro (Ajustes) e, se quiser, um por conversa (Editar contato).

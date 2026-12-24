@@ -200,7 +200,31 @@ class ChatActivity : Activity() {
         refreshStatus()
     }
 
+    private fun members(): List<Contact> = c.memberIds().mapNotNull { db.contact(it) }.filter { !it.isGroup }
+
+    /** Conversa travada: personagem dormindo, ou grupo com todo mundo dormindo. */
+    private fun chatAsleep(): Boolean =
+        if (c.isGroup) members().let { m -> m.isNotEmpty() && m.all { brain.isAsleep(it) || brain.activeEngine(it) == null } }
+        else brain.isAsleep(c)
+
     private fun refreshStatus() {
+        if (c.isGroup) {
+            val m = members()
+            val asleep = chatAsleep()
+            status.text = t.fmt(when {
+                asleep -> "💤 todo mundo saiu · volta às ${Prefs.resetTimeLocal()}"
+                typing -> "alguém está digitando"
+                m.isEmpty() -> "grupo vazio: toca no avatar pra adicionar"
+                else -> (m.map { it.name } + "você").joinToString(", ")
+            })
+            val levels = m.map { mm -> brain.activeEngine(mm)?.let { prefs.signal(it) } ?: 0f }
+            meter.level = if (levels.isEmpty()) 0f else levels.average().toFloat()
+            input.isEnabled = !asleep && !typing
+            send.isEnabled = !asleep && !typing
+            send.alpha = if (asleep || typing) 0.5f else 1f
+            input.hint = if (asleep) t.fmt("o grupo volta às ${Prefs.resetTimeLocal()}") else t.hint
+            return
+        }
         val asleep = brain.isAsleep(c)
         val active = brain.activeEngine(c)
         val txt = when {
@@ -225,6 +249,7 @@ class ChatActivity : Activity() {
         if (text.isEmpty() || typing) return
         input.setText("")
         db.addMsg(c.id, "user", text)
+        if (!c.isGroup) db.contact(c.id)?.let { Proactive.reschedule(this, it) }
         reload()
         ask(high)
     }
@@ -232,7 +257,7 @@ class ChatActivity : Activity() {
     private fun ask(high: Boolean, attempt: Int = 0) {
         setTyping(true)
         io.execute {
-            val out = brain.send(c.id, forceHigh = high)
+            val out = if (c.isGroup) brain.groupSend(c.id, forceHigh = high) else brain.send(c.id, forceHigh = high)
             ui.post {
                 if (isFinishing || isDestroyed) return@post
                 when (out) {
@@ -273,11 +298,12 @@ class ChatActivity : Activity() {
     // ------------------------------------------------------------ menus
 
     private fun openEditor() {
-        startActivity(Intent(this, ContactActivity::class.java).putExtra("id", c.id))
+        startActivity(Intent(this, if (c.isGroup) GroupActivity::class.java else ContactActivity::class.java)
+            .putExtra("id", c.id))
     }
 
     private fun menu() {
-        val opts = arrayOf("Editar contato", "Tentar de novo (resposta)", "Limpar conversa")
+        val opts = arrayOf(if (c.isGroup) "Editar grupo" else "Editar contato", "Tentar de novo (resposta)", "Limpar conversa")
         AlertDialog.Builder(this).setItems(opts) { _, which ->
             when (which) {
                 0 -> openEditor()
@@ -296,7 +322,7 @@ class ChatActivity : Activity() {
 
     /** Apaga as respostas depois da tua última mensagem e pede de novo. */
     private fun retryLast() {
-        if (typing || brain.isAsleep(c)) return
+        if (typing || chatAsleep()) return
         val all = db.messages(c.id)
         val lastUser = all.lastOrNull { it.role == "user" } ?: return
         all.filter { it.id > lastUser.id && it.role == "ai" }.forEach { db.deleteMsg(it.id) }
@@ -309,7 +335,7 @@ class ChatActivity : Activity() {
     private var stickerDialog: AlertDialog? = null
 
     private fun stickerPanel() {
-        if (typing || brain.isAsleep(c)) return
+        if (typing || chatAsleep()) return
         val grid = android.widget.GridLayout(this).apply { columnCount = 4; setPadding(dp(8), dp(8), dp(8), dp(8)) }
         val cell = (resources.displayMetrics.widthPixels - dp(96)) / 4
         fun lp() = android.widget.GridLayout.LayoutParams().apply {
@@ -367,7 +393,7 @@ class ChatActivity : Activity() {
     }
 
     private fun sendSticker(s: Sticker) {
-        if (typing || brain.isAsleep(c)) return
+        if (typing || chatAsleep()) return
         db.addMsg(c.id, "user", s.description, kind = "sticker", attach = s.path)
         reload()
         ask(false)
@@ -387,7 +413,7 @@ class ChatActivity : Activity() {
         if (m.role == "sys") return
         val isLastAi = m.role == "ai" && msgs.lastOrNull { it.role != "sys" }?.id == m.id
         val opts = ArrayList<String>().apply {
-            add("Copiar"); add("Apagar"); if (isLastAi) add("Refazer resposta")
+            add("Copiar"); if (m.kind != "sticker") add("Editar"); add("Apagar"); if (isLastAi) add("Refazer resposta")
         }
         AlertDialog.Builder(this).setItems(opts.toTypedArray()) { _, which ->
             when (opts[which]) {
@@ -396,6 +422,16 @@ class ChatActivity : Activity() {
                         .setPrimaryClip(ClipData.newPlainText("mensagem", m.text))
                 }
                 "Apagar" -> { db.deleteMsg(m.id); reload() }
+                "Editar" -> {
+                    val box = field(t, "mensagem", m.text, lines = 3)
+                    val wrap = LinearLayout(this).apply { setPadding(dp(16), dp(8), dp(16), 0); addView(box, LinearLayout.LayoutParams(-1, -2)) }
+                    AlertDialog.Builder(this).setTitle("Editar mensagem").setView(wrap)
+                        .setPositiveButton("Salvar") { _, _ ->
+                            val nt = box.text.toString().trim()
+                            if (nt.isNotEmpty()) { db.editMsg(m.id, nt); reload() }
+                        }
+                        .setNegativeButton("Cancelar", null).show()
+                }
                 "Refazer resposta" -> retryLast()
             }
         }.show()
@@ -430,7 +466,7 @@ class ChatActivity : Activity() {
     }
 
     private fun typingView(): View {
-        val label = tv(t, t.fmt(t.typing(c.name)) + ".".repeat(dots),
+        val label = tv(t, t.fmt(if (c.isGroup) "alguém está digitando" else t.typing(c.name)) + ".".repeat(dots),
             size = (t.labelSize + 2).coerceAtLeast(11f), color = t.sub).apply {
             setPadding(dp(8), dp(6), dp(8), dp(6))
             if (t.id == Themes.CYBER) background = BoxDrawable(Color.TRANSPARENT, t.inBarColor, dpf(1f))
@@ -459,7 +495,8 @@ class ChatActivity : Activity() {
     private fun bubble(m: Msg): View {
         if (m.kind == "sticker" && m.attach.isNotBlank()) return stickerView(m)
         val out = m.role == "user"
-        val name = if (out) prefs.userName else c.name
+        val speaker = if (!out && m.speaker != 0L) db.contact(m.speaker) else null
+        val name = if (out) prefs.userName else speaker?.name ?: c.name
         val time = timeFmt.format(Date(m.ts))
         val sw = resources.displayMetrics.widthPixels
 
@@ -485,6 +522,11 @@ class ChatActivity : Activity() {
         }
 
         val label = (if (out) t.labelOut else t.labelIn)?.invoke(name, time)
+        if (label == null && c.isGroup && !out && t.prefixIn == null) {
+            // Em grupo, cada balão mostra quem falou, na cor da personagem.
+            box.addView(tv(t, t.fmt(name), size = t.labelSize + 1, color = speaker?.color ?: t.accent, bold = true)
+                .apply { setPadding(0, 0, 0, dp(3)) })
+        }
         if (label != null) {
             box.addView(tv(t, t.fmt(label), size = t.labelSize,
                 color = if (out) t.labelOutColor else t.labelInColor, bold = t.id == Themes.WIN98).apply {

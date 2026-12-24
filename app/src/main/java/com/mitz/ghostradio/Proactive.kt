@@ -1,5 +1,6 @@
 package com.mitz.ghostradio
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,13 +9,15 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 
 /**
- * Mensagens espontâneas: o Android acorda o app de tempos em tempos (mesmo com a tela apagada),
- * e o app sorteia se alguma personagem vai puxar assunto. Se for, ela escreve e vira notificação.
+ * Mensagens espontâneas. Cada personagem tem um intervalo aproximado ("~30 min", "~2 h"...):
+ * a próxima cutucada é sorteada em volta desse valor (30 min vira 25, 40, 32...), nunca um relógio certinho.
+ * Um alarme acorda o app na hora da próxima; um job de hora em hora serve de rede de segurança (e sobrevive a reiniciar).
  */
 object Proactive {
     private const val JOB_ID = 7007
@@ -23,62 +26,96 @@ object Proactive {
     /** Conversa aberta na tela agora (pra não notificar o que tu já tá vendo). */
     @Volatile var openChatId: Long = 0
 
+    /** Opções do intervalo, em minutos (0 = nunca). */
+    val intervals = listOf(0 to "Nunca", 30 to "~30 min", 60 to "~1 h", 120 to "~2 h", 240 to "~4 h", 480 to "~8 h")
+
+    /** Sorteia "mais ou menos" o intervalo: entre 80% e 135% dele. */
+    fun jitter(minutes: Int): Long = (minutes * (0.8 + Math.random() * 0.55) * 60_000).toLong()
+
+    /** Depois de uma conversa (tua ou dela), a próxima cutucada recomeça a contar. */
+    fun reschedule(ctx: Context, c: Contact) {
+        if (c.isGroup || c.spontEvery <= 0) return
+        c.spontNext = System.currentTimeMillis() + jitter(c.spontEvery)
+        Db.get(ctx).save(c)
+        armAlarm(ctx)
+    }
+
     fun schedule(ctx: Context) {
-        val js = ctx.getSystemService(JobScheduler::class.java) ?: return
-        if (js.getPendingJob(JOB_ID) != null) return
-        val info = JobInfo.Builder(JOB_ID, ComponentName(ctx, ProactiveJob::class.java))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-            .setPeriodic(60 * 60 * 1000L, 20 * 60 * 1000L) // mais ou menos de hora em hora
-            .setPersisted(true)                             // continua depois de reiniciar o celular
-            .build()
-        js.schedule(info)
+        val js = ctx.getSystemService(JobScheduler::class.java)
+        if (js != null && js.getPendingJob(JOB_ID) == null) {
+            js.schedule(JobInfo.Builder(JOB_ID, ComponentName(ctx, ProactiveJob::class.java))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(60 * 60 * 1000L, 20 * 60 * 1000L)
+                .setPersisted(true)
+                .build())
+        }
+        armAlarm(ctx)
     }
 
-    /** Chance, a cada "acordada", de cada personagem mandar algo; e o teto diário. */
-    private fun chance(level: Int) = when (level) {
-        Contact.PRO_RARE -> 0.06; Contact.PRO_SOMETIMES -> 0.13; Contact.PRO_CLINGY -> 0.28; else -> 0.0
-    }
-    private fun maxPerDay(level: Int) = when (level) {
-        Contact.PRO_RARE -> 1; Contact.PRO_SOMETIMES -> 3; Contact.PRO_CLINGY -> 6; else -> 0
+    /** Marca o alarme pra cutucada mais próxima entre todas as personagens. */
+    fun armAlarm(ctx: Context) {
+        val db = Db.get(ctx)
+        val now = System.currentTimeMillis()
+        var soonest = Long.MAX_VALUE
+        db.contacts().forEach { c ->
+            if (c.isGroup || c.spontEvery <= 0) return@forEach
+            if (c.spontNext == 0L) { c.spontNext = now + jitter(c.spontEvery); db.save(c) }
+            soonest = minOf(soonest, c.spontNext)
+        }
+        val am = ctx.getSystemService(AlarmManager::class.java) ?: return
+        val pi = PendingIntent.getBroadcast(ctx, 1, Intent(ctx, SpontAlarm::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        if (soonest == Long.MAX_VALUE) { am.cancel(pi); return }
+        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, maxOf(soonest, now + 60_000), pi)
     }
 
-    /** Roda uma rodada. force=true pula sorteio e horários (botão de teste). Devolve um resumo do que houve. */
+    /** Quantas "rodadas" de espontâneas ela já mandou seguidas sem tu responder. */
+    private fun unansweredRounds(msgs: List<Msg>): Int {
+        val tail = msgs.filter { it.role != "sys" }.reversed().takeWhile { it.role == "ai" && it.kind == "spont" }
+        if (tail.isEmpty()) return 0
+        var rounds = 1
+        for (i in 1 until tail.size) if (tail[i - 1].ts - tail[i].ts > 5 * 60_000) rounds++
+        return rounds
+    }
+
+    /** Roda uma rodada. force=true chama a primeira personagem disponível na hora (botão de teste). */
     fun run(ctx: Context, force: Boolean = false): String {
         val prefs = Prefs(ctx)
-        if (!force && prefs.isQuietNow()) return "horário de silêncio"
         val db = Db.get(ctx)
         val brain = Brain(ctx)
         val now = System.currentTimeMillis()
         var report = "ninguém quis puxar assunto agora"
+        try {
+            if (!force && prefs.isQuietNow()) return "horário de silêncio"
 
-        val candidates = db.contacts().filter { c ->
-            if (c.proactive == Contact.PRO_NEVER) return@filter false
-            if (c.id == openChatId) return@filter false
-            if (prefs.spontToday(c.id) >= maxPerDay(c.proactive) && !force) return@filter false
-            val last = db.lastMsg(c.id)
-            // Se ela já mandou uma espontânea e tu não respondeu, não manda outra (nada de vácuo duplo).
-            if (last != null && last.role == "ai" && last.kind == "spont") return@filter false
-            // Conversaram faz pouco tempo: deixa quieto.
-            if (!force && last != null && now - last.ts < 2 * 60 * 60 * 1000L) return@filter false
-            true
-        }.shuffled()
+            val due = db.contacts().filter { c ->
+                if (c.isGroup || c.spontEvery <= 0 || c.id == openChatId) return@filter false
+                if (force) return@filter true
+                if (c.spontNext == 0L || now < c.spontNext) return@filter false
+                // Duas rodadas no vácuo: ela espera tu responder antes de chamar de novo.
+                if (unansweredRounds(db.messages(c.id)) >= 2) { reschedule(ctx, c); return@filter false }
+                true
+            }.shuffled()
 
-        for (c in candidates) {
-            if (!force && Math.random() >= chance(c.proactive)) continue
-            when (val out = brain.spontaneous(c.id)) {
-                is Outcome.Sent -> {
-                    prefs.countSpont(c.id)
-                    val text = db.messages(c.id).lastOrNull { it.role == "ai" }?.text ?: "…"
-                    notify(ctx, c, text)
-                    return "${c.name} mandou mensagem"
+            for (c in due) {
+                when (val out = brain.spontaneous(c.id)) {
+                    is Outcome.Sent -> {
+                        val texts = db.messages(c.id).takeLast(out.count).filter { it.role == "ai" }
+                            .joinToString("\n") { if (it.kind == "sticker") "[figurinha]" else it.text }
+                        notify(ctx, c, texts.ifBlank { "…" })
+                        report = "${c.name} mandou mensagem"
+                    }
+                    is Outcome.Error -> report = "${c.name}: ${out.message}"
+                    is Outcome.Busy -> report = "${c.name}: servidor ocupado"
+                    is Outcome.Asleep -> report = "${c.name} está dormindo"
                 }
-                is Outcome.Error -> report = "${c.name}: ${out.message}"
-                is Outcome.Busy -> report = "${c.name}: servidor ocupado"
-                is Outcome.Asleep -> report = "${c.name} está dormindo"
+                db.contact(c.id)?.let { reschedule(ctx, it) }
+                if (force) break
             }
-            if (force) break
+            if (force && due.isEmpty()) report = "nenhuma personagem com mensagens espontâneas ligadas"
+        } finally {
+            armAlarm(ctx)
         }
-        if (force && candidates.isEmpty()) report = "nenhuma personagem disponível (frequência 'Nunca', vácuo pendente ou limite do dia)"
         return report
     }
 
@@ -100,7 +137,7 @@ object Proactive {
         val b = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_fg)
             .setContentTitle(c.name)
-            .setContentText(text)
+            .setContentText(text.lineSequence().lastOrNull() ?: text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)
@@ -124,4 +161,16 @@ class ProactiveJob : JobService() {
     }
 
     override fun onStopJob(params: JobParameters?): Boolean = true
+}
+
+/** Alarme da próxima cutucada. */
+class SpontAlarm : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val pending = goAsync()
+        val app = context.applicationContext
+        Thread {
+            try { Proactive.run(app) } catch (_: Exception) {}
+            pending.finish()
+        }.start()
+    }
 }

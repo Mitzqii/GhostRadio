@@ -77,7 +77,11 @@ class MainActivity : Activity() {
         fillList()
 
         // Botão de novo contato
-        val add = button(t, "+") { startActivity(Intent(this, ContactActivity::class.java)) }.apply {
+        val add = button(t, "+") {
+            android.app.AlertDialog.Builder(this).setItems(arrayOf("Novo contato", "Novo grupo")) { _, w ->
+                startActivity(Intent(this, if (w == 0) ContactActivity::class.java else GroupActivity::class.java))
+            }.show()
+        }.apply {
             textSize = 26f; contentDescription = "Novo contato"
         }
         root.addView(add, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.BOTTOM or Gravity.END).apply {
@@ -113,7 +117,8 @@ class MainActivity : Activity() {
                     startActivity(Intent(this@MainActivity, ChatActivity::class.java).putExtra("id", c.id))
                 }
                 setOnLongClickListener {
-                    startActivity(Intent(this@MainActivity, ContactActivity::class.java).putExtra("id", c.id)); true
+                    startActivity(Intent(this@MainActivity,
+                        if (c.isGroup) GroupActivity::class.java else ContactActivity::class.java).putExtra("id", c.id)); true
                 }
             }
             val av = AvatarView(this, ct.avatarShape, 52).apply {
@@ -125,8 +130,11 @@ class MainActivity : Activity() {
             val inText = if (t.panelBevel) t.panelText else t.inText
             texts.addView(tv(t, c.name, color = inText, bold = true))
             val last = db.lastMsg(c.id)
+            val speaker = if (last != null && last.role == "ai" && last.speaker != 0L) db.contact(last.speaker)?.name else null
             val preview = when {
-                brain.isAsleep(c) -> "💤 dormindo · volta às ${Prefs.resetTimeLocal()}"
+                c.isGroup && last == null -> "grupo · " + c.memberIds().mapNotNull { db.contact(it)?.name }.joinToString(", ")
+                !c.isGroup && brain.isAsleep(c) -> "💤 dormindo · volta às ${Prefs.resetTimeLocal()}"
+                speaker != null && last != null -> "$speaker: " + if (last.kind == "sticker") "[figurinha]" else last.text
                 last == null -> c.status.ifBlank { "nova frequência" }
                 last.kind == "sticker" -> (if (last.role == "user") "Você: " else "") + "[figurinha]"
                 last.role == "user" -> "Você: ${last.text}"
