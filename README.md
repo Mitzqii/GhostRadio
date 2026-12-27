@@ -22,6 +22,14 @@ Um "WhatsApp" de personagens com IA. Cada contato é uma personagem com personal
 - Respostas com parágrafos viram vários balões.
 - Limite por minuto ("chiado no sinal"): o app espera e tenta de novo sozinho uma vez.
 
+## Novidades da 1.3
+- **Roleplay texting**: *texto entre asteriscos* é ação. Elas entendem e usam, e o app mostra em itálico.
+- **Rajadas**: às vezes elas mandam 2 a 4 mensagens seguidas, aparecendo uma por uma como gente digitando.
+- **Vácuo dá ruim**: depois de 2 rodadas sem resposta ela fica impaciente, depois brava, depois dramática ("😠 brava contigo" no topo). Quando tu responde, ela cobra. Depois de 6 rodadas, desiste e espera.
+- **Cadência a partir de ~5 min** (5, 10, 15, 20, 30, 45 min, 1 h, 2 h, 4 h, 8 h).
+- **6 temas novos**: Synthwave, Vaporwave, Caderno, Gótico, Rebelde e Lo-fi (15 no total).
+- **Ouvir**: segura uma mensagem › Ouvir, com a voz do celular (não gasta cota).
+
 ## Novidades da 1.2
 - **Grupos**: no + escolhe "Novo grupo", dá nome, foto, tema e marca as personagens. Cada uma responde com a própria personalidade, memória e motor. Chama alguém pelo nome pra ela responder; senão uma (às vezes duas) responde no sorteio. Cada balão mostra quem falou.
 - **Cadência das espontâneas**: no contato, escolhe ~30 min, ~1 h, ~2 h, ~4 h ou ~8 h. É aproximado (30 min vira 25, 40, 32...). Ela pode mandar várias mensagens seguidas, e depois de duas rodadas no vácuo espera tu responder.
@@ -34,10 +42,10 @@ Um "WhatsApp" de personagens com IA. Cada contato é uma personagem com personal
 - **Figurinhas**: botão ☺ na conversa. Cria a partir de qualquer imagem e escreve uma descrição. A personagem não vê a imagem, só lê "~Fulana enviou uma figurinha: ...". Segura uma figurinha no painel pra editar ou apagar.
 
 ## Temas
-Cyberpunk, Windows 98, Undertale, NieR:Automata, Frutiger Aero, Game Boy Color, Minecraft, Fallout e Alien: Isolation.
+Cyberpunk, Windows 98, Undertale, NieR:Automata, Frutiger Aero, Game Boy Color, Minecraft, Fallout, Alien: Isolation, Synthwave, Vaporwave, Caderno, Gótico, Rebelde e Lo-fi.
 Releituras do clima de cada jogo, sem personagens, logos ou marcas.
 
 ## Privacidade
 As chaves e conversas ficam só no celular. As mensagens são enviadas ao Google (Gemini) ou à Groq para gerar as respostas; no plano grátis do Gemini o Google pode usar esse conteúdo para melhorar os produtos dele.
 
-Fontes: Rajdhani, Share Tech Mono, VT323, Press Start 2P e Pixelify Sans (SIL Open Font License, ver `FONTS_OFL_LICENSE.txt`).
+Fontes: Rajdhani, Share Tech Mono, VT323, Press Start 2P, Pixelify Sans, Caveat, Cinzel, Bangers e Orbitron (SIL Open Font License, ver `FONTS_OFL_LICENSE.txt`).

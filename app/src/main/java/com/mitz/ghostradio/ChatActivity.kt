@@ -70,8 +70,24 @@ class ChatActivity : Activity() {
         Proactive.openChatId = 0
     }
 
+    private var tts: android.speech.tts.TextToSpeech? = null
+
+    /** Lê a mensagem em voz alta (voz do próprio celular, de graça, sem gastar cota). */
+    private fun speak(text: String) {
+        val clean = text.replace("*", "")
+        val engine = tts
+        if (engine != null) { engine.speak(clean, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "gr"); return }
+        tts = android.speech.tts.TextToSpeech(this) { st ->
+            if (st == android.speech.tts.TextToSpeech.SUCCESS) {
+                tts?.language = Locale("pt", "BR")
+                tts?.speak(clean, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "gr")
+            } else toast("Sem voz disponível no celular")
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        tts?.shutdown()
         ui.removeCallbacksAndMessages(null)
         io.shutdown()
     }
@@ -85,7 +101,7 @@ class ChatActivity : Activity() {
         }
 
         // Faixa de título do tema (GHOST//RADIO, TERMLINK...)
-        if (t.id in setOf(Themes.CYBER, Themes.NIER, Themes.FALLOUT, Themes.ALIEN)) {
+        if (t.id in setOf(Themes.CYBER, Themes.NIER, Themes.FALLOUT, Themes.ALIEN, Themes.OUTRUN, Themes.VAPOR, Themes.REBEL)) {
             val strip = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(dp(16), dp(10), dp(16), dp(6))
@@ -231,6 +247,7 @@ class ChatActivity : Activity() {
             asleep -> "💤 dormindo · volta às ${Prefs.resetTimeLocal()}"
             typing -> t.typing(c.name).let { if (t.upper) it.uppercase() else it }
             active == null && !prefs.hasKey(c.engine) -> "sem chave do ${Engines.label(c.engine)}"
+            brain.unansweredRounds(c.id) >= 2 -> "😠 brava contigo (vácuo)"
             active != null && active != c.engine -> "● na reserva · ${Engines.label(active)}"
             else -> "● na frequência · ${Engines.label(c.engine)}"
         }
@@ -256,6 +273,7 @@ class ChatActivity : Activity() {
 
     private fun ask(high: Boolean, attempt: Int = 0) {
         setTyping(true)
+        brain.onPart = { ui.post { if (!isFinishing) { msgs = db.messages(c.id); adapter.notifyDataSetChanged() } } }
         io.execute {
             val out = if (c.isGroup) brain.groupSend(c.id, forceHigh = high) else brain.send(c.id, forceHigh = high)
             ui.post {
@@ -413,6 +431,7 @@ class ChatActivity : Activity() {
         if (m.role == "sys") return
         val isLastAi = m.role == "ai" && msgs.lastOrNull { it.role != "sys" }?.id == m.id
         val opts = ArrayList<String>().apply {
+            if (m.kind != "sticker") add("Ouvir")
             add("Copiar"); if (m.kind != "sticker") add("Editar"); add("Apagar"); if (isLastAi) add("Refazer resposta")
         }
         AlertDialog.Builder(this).setItems(opts.toTypedArray()) { _, which ->
@@ -422,6 +441,7 @@ class ChatActivity : Activity() {
                         .setPrimaryClip(ClipData.newPlainText("mensagem", m.text))
                 }
                 "Apagar" -> { db.deleteMsg(m.id); reload() }
+                "Ouvir" -> speak(m.text)
                 "Editar" -> {
                     val box = field(t, "mensagem", m.text, lines = 3)
                     val wrap = LinearLayout(this).apply { setPadding(dp(16), dp(8), dp(16), 0); addView(box, LinearLayout.LayoutParams(-1, -2)) }
@@ -435,6 +455,22 @@ class ChatActivity : Activity() {
                 "Refazer resposta" -> retryLast()
             }
         }.show()
+    }
+
+    /** *ações* viram itálico mais apagadinho, sem os asteriscos. */
+    private fun styleActions(sb: SpannableStringBuilder, from: Int, color: Int) {
+        var i = from
+        while (true) {
+            val a = sb.indexOf("*", i)
+            if (a < 0) break
+            val b = sb.indexOf("*", a + 1)
+            if (b < 0 || b == a + 1) break
+            sb.delete(b, b + 1); sb.delete(a, a + 1)
+            val end = b - 1
+            sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.ITALIC), a, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(ForegroundColorSpan((color and 0x00FFFFFF) or 0xB3000000.toInt()), a, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            i = end
+        }
     }
 
     // ------------------------------------------------------------ balões
@@ -542,7 +578,9 @@ class ChatActivity : Activity() {
             body.setSpan(ForegroundColorSpan(if (out) t.prefixOutColor else t.prefixInColor),
                 0, prefix.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        val start = body.length
         body.append(t.fmt(m.text))
+        styleActions(body, start, if (out) t.outText else t.inText)
         val text = tv(t, "", color = if (out) t.outText else t.inText).apply {
             setText(body)
             setTextIsSelectable(false)

@@ -22,6 +22,43 @@ class Brain(private val ctx: Context) {
     private val db = Db.get(ctx)
     private val prefs = Prefs(ctx)
 
+    /** Chamado a cada balão entregue (pra tela ir mostrando um por um, como gente digitando). */
+    var onPart: (() -> Unit)? = null
+
+    /** Salva os balões um de cada vez, com uma pausinha de "digitando" entre eles. */
+    private fun deliver(chatId: Long, parts: List<String>, kind: String = "", speaker: Long = 0) {
+        parts.forEachIndexed { i, text ->
+            db.addMsg(chatId, "ai", text, kind = kind, speaker = speaker)
+            if (i < parts.size - 1) {
+                onPart?.invoke()
+                Thread.sleep((500L + parts[i + 1].length * 28L).coerceAtMost(2600L))
+            }
+        }
+    }
+
+    /** Às vezes ela manda tudo numa mensagem, às vezes quebra em várias. */
+    private fun burstNote(): String? = if (Math.random() < 0.45)
+        "Desta vez, quebre o que você vai dizer em 2 a 4 mensagens curtas seguidas, separadas por uma linha em branco, como alguém digitando no celular."
+    else null
+
+    /** Quantas "rodadas" de mensagens espontâneas ela mandou seguidas sem resposta (até a mensagem upTo). */
+    fun unansweredRounds(chatId: Long, upTo: Long = Long.MAX_VALUE): Int {
+        val tail = db.messages(chatId).filter { it.role != "sys" && it.id < upTo }.reversed()
+            .takeWhile { it.role == "ai" && it.kind == "spont" }
+        if (tail.isEmpty()) return 0
+        var rounds = 1
+        for (i in 1 until tail.size) if (tail[i - 1].ts - tail[i].ts > 3 * 60_000) rounds++
+        return rounds
+    }
+
+    private fun angerNote(rounds: Int, replied: Boolean): String? = when {
+        rounds < 2 -> null
+        replied -> "Antes desta mensagem você mandou $rounds rodadas de mensagens e ficou no vácuo. Você está chateada/brava com isso: reaja do seu jeito (cobrar, fazer drama, dar um gelo, ironia) e vá amolecendo só se fizer sentido."
+        rounds == 2 -> "Você já mandou mensagem e ficou no vácuo. Mostre que está ficando impaciente, do seu jeito."
+        rounds <= 4 -> "Você já mandou $rounds rodadas de mensagens e continua no vácuo. Você está BRAVA: mostre isso do seu jeito."
+        else -> "Você já mandou $rounds rodadas de mensagens sem resposta. Está muito brava e dramática; pode dizer que vai parar de falar até ter resposta."
+    }
+
     private fun tokens(s: String) = (s.length / 3.5).toInt() + 4
     private fun budget(engine: String) = if (engine == Engines.GROQ) 2500 else 20000
 
@@ -112,6 +149,8 @@ class Brain(private val ctx: Context) {
             else -> forceHigh || autoHigh(userText, notes.isNotEmpty())
         }
 
+        lastUser?.let { lu -> angerNote(unansweredRounds(c.id, lu.id), replied = true)?.let { notes.add(it) } }
+        burstNote()?.let { notes.add(it) }
         val system = buildSystem(c, notes)
         var reply = Engines.ask(prefs, active, system, turns, high = high)
         var engineUsed = active
@@ -128,7 +167,7 @@ class Brain(private val ctx: Context) {
             is Reply.Ok -> {
                 prefs.countUse(engineUsed)
                 val parts = splitBubbles(reply.text)
-                parts.forEach { db.addMsg(c.id, "ai", it) }
+                deliver(c.id, parts)
                 if (sleepsAfter) goToSleep(db.contact(c.id) ?: c)
                 Outcome.Sent(parts.size)
             }
@@ -235,7 +274,7 @@ class Brain(private val ctx: Context) {
                 Contact.DEPTH_MEDIUM -> forceHigh
                 else -> forceHigh || autoHigh(userText, notes.isNotEmpty())
             }
-            val system = buildSystem(r, notes + groupNote, chat = db.contact(g.id) ?: g)
+            val system = buildSystem(r, notes + groupNote + listOfNotNull(burstNote()), chat = db.contact(g.id) ?: g)
             var reply = Engines.ask(prefs, active, system, turns, high = high)
             var used = active
             if (reply is Reply.Busy && reply.overloaded) {
@@ -249,7 +288,8 @@ class Brain(private val ctx: Context) {
                 is Reply.Ok -> {
                     prefs.countUse(used)
                     val text = reply.text.replace(Regex("^\\s*${Regex.escape(r.name)}\\s*:\\s*", RegexOption.IGNORE_CASE), "")
-                    splitBubbles(text).forEach { db.addMsg(g.id, "ai", it, speaker = r.id) }
+                    deliver(g.id, splitBubbles(text), speaker = r.id)
+                    onPart?.invoke()
                     sent++
                     if (sleepsAfter) goToSleep(db.contact(r.id) ?: r, chatId = g.id)
                 }
@@ -288,12 +328,12 @@ class Brain(private val ctx: Context) {
             "Seja natural. Pode mandar de 1 a 3 mensagens curtas seguidas, como gente digitando, separadas por uma linha em branco. " +
             "Nunca diga que é uma mensagem espontânea.)"))
 
-        val reply = Engines.ask(prefs, active, buildSystem(c, emptyList()), turns, high = false)
+        val reply = Engines.ask(prefs, active, buildSystem(c, listOfNotNull(angerNote(unansweredRounds(c.id), replied = false))), turns, high = false)
         return when (reply) {
             is Reply.Ok -> {
                 prefs.countUse(active)
                 val parts = splitBubbles(reply.text)
-                parts.forEach { db.addMsg(c.id, "ai", it, kind = "spont") }
+                deliver(c.id, parts, kind = "spont")
                 Outcome.Sent(parts.size)
             }
             is Reply.DayOver -> { prefs.markExhausted(active); Outcome.Asleep }
@@ -325,7 +365,9 @@ class Brain(private val ctx: Context) {
         sb.append("\n")
         if (chat.summary.isNotBlank()) sb.append(if (chat.isGroup) "# O que já aconteceu no grupo (resumo)\n" else "# O que já aconteceu entre vocês (resumo)\n")
             .append(chat.summary).append("\n\n")
-        sb.append("# Estilo\nRespostas ${prefs.replyStyle}. Sempre termine as frases; nunca pare no meio de uma ideia. ")
+        sb.append("# Estilo\nIsto é um roleplay por mensagens de celular (texting). Texto entre *asteriscos* é ação, gesto ou narração " +
+            "(ex.: *revira os olhos*): entenda assim quando ${prefs.userName} usar, e use também quando combinar com a cena, sem exagerar. ")
+        sb.append("Respostas ${prefs.replyStyle}. Sempre termine as frases; nunca pare no meio de uma ideia. ")
         sb.append("Não escreva o seu nome antes da fala.\n\n")
         sb.append("# Bastidor (nunca comente isto)\nHoje é $now. Use a data e a hora só se o assunto pedir; não mencione do nada.\n")
         notes.forEach { sb.append("(Bastidor, não comente isto: ").append(it).append(")\n") }

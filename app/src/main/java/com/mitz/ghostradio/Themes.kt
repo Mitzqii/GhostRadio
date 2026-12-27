@@ -5,7 +5,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 
 enum class MeterStyle { BARS, BAR, SEGMENTS, TEXT, PIXELS }
-enum class BgStyle { PLAIN, SCANLINES, CHECKER, SKY, STRIPES, DESKTOP }
+enum class BgStyle { PLAIN, SCANLINES, CHECKER, SKY, STRIPES, DESKTOP, SUNSET, PAPER, VAPOR, REBEL }
 enum class AvatarShape { HEX, CIRCLE, SQUARE }
 
 /**
@@ -109,6 +109,12 @@ object Themes {
     const val CRAFT = "craft"
     const val FALLOUT = "fallout"
     const val ALIEN = "alien"
+    const val OUTRUN = "outrun"
+    const val VAPOR = "vapor"
+    const val NOTEBOOK = "caderno"
+    const val GOTHIC = "gotico"
+    const val REBEL = "rebelde"
+    const val LOFI = "lofi"
 
     private fun c(hex: Long) = hex.toInt()
 
@@ -261,6 +267,99 @@ object Themes {
                 sendLabel = "TRANSMITIR", sendFill = c(0xFFA8F0D0), sendText = c(0xFF040807),
                 meter = MeterStyle.TEXT, meterOn = c(0xFFA8F0D0), meterOff = c(0xFF2C4A3E),
                 avatarShape = AvatarShape.SQUARE, title = "GHOST RADIO",
+            ),
+            // ---------------- v1.3 ----------------
+            GTheme(
+                id = OUTRUN, name = "Synthwave",
+                bg = c(0xFF1A0B2E), bgStyle = BgStyle.SUNSET,
+                panel = c(0xF0120624), panelText = c(0xFFFF6AD5), panelSub = c(0xFF00E5FF), panelLine = c(0xFFFF6AD5),
+                text = c(0xFFF6E8FF), sub = c(0xFFB89BD9), accent = c(0xFF00E5FF),
+                inFill = c(0xE62A1050), inText = c(0xFFF6E8FF), inBar = 3, inBarColor = c(0xFF00E5FF),
+                outFill = c(0xFFFF6AD5), outText = c(0xFF1A0B2E),
+                radius = 4, font = R.font.orbitron, textSize = 14f, labelSize = 10f,
+                timeOutColor = c(0xFF5A1A4E), typing = { "${it.uppercase()} SINTONIZANDO" },
+                inputFill = c(0xFF120624), inputText = c(0xFFF6E8FF), inputHint = c(0xFF7A5A9A),
+                inputStroke = c(0xFFFF6AD5), hint = "transmitir no 88.8...",
+                sendLabel = "➜", sendFill = c(0xFF00E5FF), sendText = c(0xFF1A0B2E),
+                meter = MeterStyle.BARS, meterOn = c(0xFF00E5FF), meterOff = c(0xFF3A2060),
+                avatarShape = AvatarShape.HEX, title = "GHOST RADIO ∞",
+            ),
+            GTheme(
+                id = VAPOR, name = "Vaporwave",
+                bg = c(0xFFFF9FD8), bgStyle = BgStyle.VAPOR,
+                panel = c(0xFF2D1B4E), panelText = Color.WHITE, panelSub = c(0xFF01CDFE),
+                text = c(0xFF2D1B4E), sub = c(0xFF6A4A8A), accent = c(0xFFB967FF),
+                inFill = c(0xE6FFFFFF), inText = c(0xFF4A2A6A), inStroke = c(0xFFB967FF), inStrokeW = 2,
+                outFill = c(0xFF01CDFE), outText = c(0xFF2D1B4E), outStroke = c(0xFF2D1B4E), outStrokeW = 2,
+                radius = 0, shadow = 4, shadowColor = c(0x802D1B4E), font = R.font.sharetech, textSize = 15f,
+                timeOutColor = c(0xFF2D1B4E), typing = { "$it está digitando..." },
+                inputFill = Color.WHITE, inputText = c(0xFF2D1B4E), inputHint = c(0xFF9A7ABA),
+                inputStroke = c(0xFF2D1B4E), inputStrokeW = 2, hint = "ｍｅｎｓａｇｅｍ",
+                sendLabel = "ＥＮＶＩＡＲ", sendFill = c(0xFFFF71CE), sendText = c(0xFF2D1B4E), sendStroke = c(0xFF2D1B4E),
+                meter = MeterStyle.SEGMENTS, meterOn = c(0xFFFF71CE), meterOff = Color.WHITE,
+                avatarShape = AvatarShape.SQUARE, title = "ＧＨＯＳＴ　ＲＡＤＩＯ",
+            ),
+            GTheme(
+                id = NOTEBOOK, name = "Caderno",
+                bg = c(0xFFFDFBF3), bgStyle = BgStyle.PAPER, bg2 = c(0xFFC8D8F0),
+                panel = c(0xFFFDFBF3), panelText = c(0xFF1F3A8A), panelSub = c(0xFFC0392B), panelLine = c(0xFFE05A5A),
+                text = c(0xFF1F3A8A), sub = c(0xFF7A8AB0), accent = c(0xFFC0392B),
+                inFill = Color.TRANSPARENT, inText = c(0xFF1F3A8A), outFill = Color.TRANSPARENT, outText = c(0xFF333333),
+                radius = 0, fullWidthIn = true, bubblePad = 4, font = R.font.caveat, textSize = 23f, labelSize = 17f,
+                labelIn = { n, _ -> "$n:" }, labelOut = { n, _ -> "$n:" },
+                labelInColor = c(0xFFC0392B), labelOutColor = c(0xFF555555),
+                showTime = false, typing = { "$it está escrevendo um bilhete" },
+                inputFill = Color.TRANSPARENT, inputText = c(0xFF1F3A8A), inputHint = c(0xFF9AA8C8),
+                inputStroke = c(0xFF1F3A8A), hint = "escreve aqui...",
+                sendLabel = "passar ✎", sendFill = c(0xFFFFF3A8), sendText = c(0xFF1F3A8A), sendStroke = c(0xFF1F3A8A),
+                meter = MeterStyle.BAR, meterOn = c(0xFF1F3A8A), meterOff = c(0xFFD0D8E8),
+                avatarShape = AvatarShape.CIRCLE, title = "Ghost Radio",
+            ),
+            GTheme(
+                id = GOTHIC, name = "Gótico",
+                bg = c(0xFF0D0A0B), bgStyle = BgStyle.STRIPES, bg2 = c(0x0FB8202E),
+                panel = c(0xFF1A0F12), panelText = c(0xFFE8DCC8), panelSub = c(0xFFB8202E), panelLine = c(0xFF7A1F2B),
+                text = c(0xFFE8DCC8), sub = c(0xFF9A8A78), accent = c(0xFFB8202E),
+                inFill = c(0xFF1C1416), inText = c(0xFFE8DCC8), inStroke = c(0xFF4A2A2E), inStrokeW = 1,
+                outFill = c(0xFF3A0D14), outText = c(0xFFF0E2C8), outStroke = c(0xFF7A1F2B), outStrokeW = 1,
+                radius = 2, font = R.font.cinzel, textSize = 15f, labelSize = 10f,
+                timeInColor = c(0xFF7A6A5A), timeOutColor = c(0xFFB09080),
+                typing = { "$it escreve à luz de velas" },
+                inputFill = c(0xFF140C0E), inputText = c(0xFFE8DCC8), inputHint = c(0xFF6A5A50),
+                inputStroke = c(0xFF7A1F2B), hint = "escreva sua carta...",
+                sendLabel = "Selar", sendFill = c(0xFF7A1F2B), sendText = c(0xFFF0E2C8),
+                meter = MeterStyle.BAR, meterOn = c(0xFFB8202E), meterOff = c(0xFF3A2A2C),
+                avatarShape = AvatarShape.CIRCLE, title = "Ghost Radio",
+            ),
+            GTheme(
+                id = REBEL, name = "Rebelde",
+                bg = c(0xFFD0021B), bgStyle = BgStyle.REBEL, bg2 = c(0xFF8A0012),
+                panel = Color.BLACK, panelText = Color.WHITE, panelSub = c(0xFFFF3B3B),
+                text = Color.WHITE, sub = c(0xFFFFD0D0), accent = Color.WHITE,
+                inFill = Color.BLACK, inText = Color.WHITE, outFill = Color.WHITE, outText = Color.BLACK,
+                radius = 0, cut = 14, font = R.font.bangers, textSize = 19f, labelSize = 13f, upper = true,
+                timeInColor = c(0xFFFF8080), timeOutColor = c(0xFF8A0012),
+                typing = { "$it TÁ DIGITANDO" },
+                inputFill = Color.WHITE, inputText = Color.BLACK, inputHint = c(0xFF8A8A8A),
+                inputStroke = Color.BLACK, inputStrokeW = 3, hint = "FALA!",
+                sendLabel = "MANDA!", sendFill = Color.BLACK, sendText = Color.WHITE,
+                meter = MeterStyle.BARS, meterOn = Color.WHITE, meterOff = c(0xFF550000),
+                avatarShape = AvatarShape.HEX, title = "GHOST RADIO!",
+            ),
+            GTheme(
+                id = LOFI, name = "Lo-fi",
+                bg = c(0xFF2B2420), bgStyle = BgStyle.STRIPES, bg2 = c(0x14E0A96D),
+                panel = c(0xFF3A302A), panelText = c(0xFFF3E3C9), panelSub = c(0xFFE0A96D),
+                panelRadius = 18, panelMargin = 10,
+                text = c(0xFFF3E3C9), sub = c(0xFFB8A48A), accent = c(0xFFE0A96D),
+                inFill = c(0xFF46392F), inText = c(0xFFF3E3C9), outFill = c(0xFFE0A96D), outText = c(0xFF2B2420),
+                radius = 16, textSize = 15f, timeOutColor = c(0xFF6A4A2A),
+                typing = { "$it está digitando ☕" },
+                inputFill = c(0xFF2B2420), inputText = c(0xFFF3E3C9), inputHint = c(0xFF8A7A66),
+                inputRadius = 20, hint = "manda uma mensagem...",
+                sendLabel = "➜", sendFill = c(0xFFE0A96D), sendText = c(0xFF2B2420), sendRadius = 20,
+                meter = MeterStyle.BAR, meterOn = c(0xFFE0A96D), meterOff = c(0xFF5A4A3E),
+                avatarShape = AvatarShape.CIRCLE, title = "ghost radio ☕",
             ),
         )
     }

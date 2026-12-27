@@ -146,6 +146,52 @@ class BgDrawable(private val t: GTheme, private val density: Float) : Drawable()
                 // faixa de grama no topo
                 p.color = 0xFF5A9A2E.toInt(); c.drawRect(0f, 0f, w, 6 * density, p)
             }
+            BgStyle.SUNSET -> {
+                // céu roxo, sol listrado e chão de grade neon
+                p.shader = LinearGradient(0f, 0f, 0f, h * 0.62f,
+                    intArrayOf(0xFF1A0B2E.toInt(), 0xFF4A1060.toInt(), 0xFFB0306A.toInt()), null, Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, w, h * 0.62f, p)
+                p.shader = LinearGradient(0f, h * 0.38f, 0f, h * 0.62f,
+                    0xFFFFD36A.toInt(), 0xFFFF3D8B.toInt(), Shader.TileMode.CLAMP)
+                val r = w * 0.28f; val cy = h * 0.62f
+                c.save(); c.clipRect(0f, 0f, w, cy)
+                c.drawCircle(w / 2, cy, r, p)
+                p.shader = null; p.color = 0xFF4A1060.toInt()
+                var sy = cy - r * 0.45f; var gap = 3f * density
+                while (sy < cy) { c.drawRect(0f, sy, w, sy + gap, p); sy += gap * 3.2f; gap += density * 0.6f }
+                c.restore()
+                p.color = 0xFF12051F.toInt(); c.drawRect(0f, cy, w, h, p)
+                p.color = 0xFFFF4FD8.toInt(); p.strokeWidth = density
+                var gy = cy; var step = 6f * density
+                while (gy < h) { c.drawLine(0f, gy, w, gy, p); gy += step; step *= 1.25f }
+                var i = -12
+                while (i <= 12) { c.drawLine(w / 2 + i * w * 0.04f, cy, w / 2 + i * w * 0.35f, h, p); i++ }
+            }
+            BgStyle.VAPOR -> {
+                p.shader = LinearGradient(0f, 0f, 0f, h,
+                    intArrayOf(0xFFFF9FD8.toInt(), 0xFFB8A9FF.toInt(), 0xFF8FF3F0.toInt()), null, Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, w, h, p); p.shader = null
+                p.color = 0x55FFFFFF; p.strokeWidth = density
+                val s = 32f * density
+                var x = 0f; while (x < w) { c.drawLine(x, h * 0.55f, x, h, p); x += s }
+                var y = h * 0.55f; while (y < h) { c.drawLine(0f, y, w, y, p); y += s }
+            }
+            BgStyle.PAPER -> {
+                p.color = t.bg2; p.strokeWidth = density
+                var y = 40f * density; val step = 30f * density
+                while (y < h) { c.drawLine(0f, y, w, y, p); y += step }
+                p.color = 0x99E05A5A.toInt(); c.drawRect(28f * density, 0f, 30f * density, h, p)
+            }
+            BgStyle.REBEL -> {
+                p.color = t.bg2
+                val s = 46f * density
+                var x = -h
+                while (x < w) {
+                    val path = android.graphics.Path()
+                    path.moveTo(x, h); path.lineTo(x + h, 0f); path.lineTo(x + h + s * 0.5f, 0f); path.lineTo(x + s * 0.5f, h); path.close()
+                    c.drawPath(path, p); x += s * 1.6f
+                }
+            }
             BgStyle.SKY -> {
                 p.shader = LinearGradient(0f, 0f, 0f, h * 0.8f,
                     intArrayOf(0xFF5FB8EC.toInt(), 0xFFB8E4FA.toInt(), 0xFFE9F8FF.toInt()),

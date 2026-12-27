@@ -27,7 +27,8 @@ object Proactive {
     @Volatile var openChatId: Long = 0
 
     /** Opções do intervalo, em minutos (0 = nunca). */
-    val intervals = listOf(0 to "Nunca", 30 to "~30 min", 60 to "~1 h", 120 to "~2 h", 240 to "~4 h", 480 to "~8 h")
+    val intervals = listOf(0 to "Nunca", 5 to "~5 min", 10 to "~10 min", 15 to "~15 min", 20 to "~20 min",
+        30 to "~30 min", 45 to "~45 min", 60 to "~1 h", 120 to "~2 h", 240 to "~4 h", 480 to "~8 h")
 
     /** Sorteia "mais ou menos" o intervalo: entre 80% e 135% dele. */
     fun jitter(minutes: Int): Long = (minutes * (0.8 + Math.random() * 0.55) * 60_000).toLong()
@@ -69,15 +70,6 @@ object Proactive {
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, maxOf(soonest, now + 60_000), pi)
     }
 
-    /** Quantas "rodadas" de espontâneas ela já mandou seguidas sem tu responder. */
-    private fun unansweredRounds(msgs: List<Msg>): Int {
-        val tail = msgs.filter { it.role != "sys" }.reversed().takeWhile { it.role == "ai" && it.kind == "spont" }
-        if (tail.isEmpty()) return 0
-        var rounds = 1
-        for (i in 1 until tail.size) if (tail[i - 1].ts - tail[i].ts > 5 * 60_000) rounds++
-        return rounds
-    }
-
     /** Roda uma rodada. force=true chama a primeira personagem disponível na hora (botão de teste). */
     fun run(ctx: Context, force: Boolean = false): String {
         val prefs = Prefs(ctx)
@@ -92,8 +84,8 @@ object Proactive {
                 if (c.isGroup || c.spontEvery <= 0 || c.id == openChatId) return@filter false
                 if (force) return@filter true
                 if (c.spontNext == 0L || now < c.spontNext) return@filter false
-                // Duas rodadas no vácuo: ela espera tu responder antes de chamar de novo.
-                if (unansweredRounds(db.messages(c.id)) >= 2) { reschedule(ctx, c); return@filter false }
+                // Ela vai ficando brava no vácuo; depois de 6 rodadas desiste e espera tu responder.
+                if (brain.unansweredRounds(c.id) >= 6) { reschedule(ctx, c); return@filter false }
                 true
             }.shuffled()
 
