@@ -18,19 +18,63 @@ class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var t: GTheme
 
+    private var showingCrash = false
+
     override fun onResume() {
         super.onResume()
-        build()
+        if (showingCrash) return
+        try { build() } catch (e: Throwable) { GhostApp.saveCrash(this, e); showCrash() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Proactive.ensureChannel(this)
-        Proactive.schedule(this)
-        if (android.os.Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        if (GhostApp.crashFile(this).exists()) { showCrash(); return }
+        // Nada disso pode derrubar o app: se falhar, só fica sem mensagens espontâneas.
+        try { Proactive.ensureChannel(this) } catch (_: Throwable) {}
+        try { Proactive.schedule(this) } catch (e: Throwable) { GhostApp.saveCrash(this, e) }
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+            }
+        } catch (_: Throwable) {}
+    }
+
+    /** Tela simples com o motivo do último erro, pra mandar pra quem tá consertando. */
+    private fun showCrash() {
+        showingCrash = true
+        val f = GhostApp.crashFile(this)
+        val text = if (f.exists()) f.readText() else "sem detalhes"
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF07080D.toInt())
+            setPadding(dp(16), dp(32), dp(16), dp(16))
         }
+        col.addView(android.widget.TextView(this).apply {
+            this.text = "O Ghost Radio deu erro 😵\nCopia o texto abaixo e manda pra Claudia:"
+            setTextColor(0xFFFF2A6D.toInt()); textSize = 17f
+        })
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, dp(12)) }
+        row.addView(android.widget.Button(this).apply {
+            this.text = "Copiar erro"
+            setOnClickListener {
+                (getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("erro", text))
+                android.widget.Toast.makeText(this@MainActivity, "Copiado", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        })
+        row.addView(android.widget.Button(this).apply {
+            this.text = "Tentar abrir"
+            setOnClickListener { f.delete(); showingCrash = false; recreate() }
+        })
+        col.addView(row)
+        col.addView(ScrollView(this).apply {
+            addView(android.widget.TextView(this@MainActivity).apply {
+                this.text = text; setTextColor(0xFFD7E3F0.toInt()); textSize = 11f; setTextIsSelectable(true)
+                typeface = android.graphics.Typeface.MONOSPACE
+            })
+        }, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(col)
     }
 
     private fun build() {
