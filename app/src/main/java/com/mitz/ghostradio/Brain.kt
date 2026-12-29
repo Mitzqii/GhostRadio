@@ -191,6 +191,7 @@ class Brain(private val ctx: Context) {
     /** Figurinha vira texto: a IA só "vê" a descrição, nunca a imagem. */
     private fun asText(m: Msg, c: Contact): String = when (m.kind) {
         "sticker" -> "~${speakerName(m, c)} enviou uma figurinha: ${m.text}"
+        "nudge" -> "~${speakerName(m, c)} chamou sua atenção (fez a tela tremer!)"
         else -> m.text
     }
 

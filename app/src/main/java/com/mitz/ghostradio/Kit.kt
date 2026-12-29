@@ -33,7 +33,8 @@ fun Context.tv(t: GTheme, text: String, size: Float = t.textSize, color: Int = t
 fun Context.panelBg(t: GTheme): Drawable = when {
     t.panelBevel -> BevelDrawable(t.panel, Color.WHITE, 0xFF404040.toInt(), dpf(2f))
     else -> BoxDrawable(t.panel, radius = dpf(t.panelRadius.toFloat()),
-        stroke = if (t.id == Themes.AERO) Color.WHITE else 0, strokeW = if (t.id == Themes.AERO) dpf(1f) else 0f)
+        stroke = if (t.id == Themes.AERO || t.gloss) Color.WHITE else 0,
+        strokeW = if (t.id == Themes.AERO || t.gloss) dpf(1.5f) else 0f, gloss = t.gloss && t.panelRadius > 0)
 }
 
 fun Context.inputBg(t: GTheme): Drawable = if (t.inputInset)
@@ -44,7 +45,7 @@ fun Context.buttonBg(t: GTheme): Drawable = when {
     t.sendBevel && t.id == Themes.CRAFT -> BevelDrawable(t.sendFill, 0xFFB0B0B0.toInt(), 0xFF3F3F3F.toInt(), dpf(3f))
     t.sendBevel -> BevelDrawable(t.sendFill, Color.WHITE, 0xFF404040.toInt(), dpf(2f))
     else -> BoxDrawable(t.sendFill, t.sendStroke, if (t.sendStroke != Color.TRANSPARENT) dpf(3f) else 0f,
-        dpf(t.sendRadius.toFloat()), cutTopLeft = if (t.id == Themes.CYBER) dpf(10f) else 0f)
+        dpf(t.sendRadius.toFloat()), cutTopLeft = if (t.id == Themes.CYBER) dpf(10f) else 0f, gloss = t.gloss)
 }
 
 fun Context.button(t: GTheme, label: String, onClick: () -> Unit): TextView =

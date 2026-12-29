@@ -22,6 +22,10 @@ Um "WhatsApp" de personagens com IA. Cada contato é uma personagem com personal
 - Respostas com parágrafos viram vários balões.
 - Limite por minuto ("chiado no sinal"): o app espera e tenta de novo sozinho uma vez.
 
+## Novidades da 1.4
+- **Temas fofinhos**: Gamer Girl ♡ (rosa e lilás com corações e brilhos, sinal em coraçõezinhos), Sakura 🌸 (pétalas caindo), Mensageiro 2005 (vibe messenger antigo, "Fulana diz:") e Aero Extremo ✦ (céu, mar, bolhas e balões de vidro brilhante).
+- **Chamar atenção 📳**: no ⋮ da conversa. A tela treme e a personagem reage.
+
 ## Novidades da 1.3
 - **Roleplay texting**: *texto entre asteriscos* é ação. Elas entendem e usam, e o app mostra em itálico.
 - **Rajadas**: às vezes elas mandam 2 a 4 mensagens seguidas, aparecendo uma por uma como gente digitando.
@@ -42,7 +46,7 @@ Um "WhatsApp" de personagens com IA. Cada contato é uma personagem com personal
 - **Figurinhas**: botão ☺ na conversa. Cria a partir de qualquer imagem e escreve uma descrição. A personagem não vê a imagem, só lê "~Fulana enviou uma figurinha: ...". Segura uma figurinha no painel pra editar ou apagar.
 
 ## Temas
-Cyberpunk, Windows 98, Undertale, NieR:Automata, Frutiger Aero, Game Boy Color, Minecraft, Fallout, Alien: Isolation, Synthwave, Vaporwave, Caderno, Gótico, Rebelde e Lo-fi.
+Cyberpunk, Windows 98, Undertale, NieR:Automata, Frutiger Aero, Game Boy Color, Minecraft, Fallout, Alien: Isolation, Synthwave, Vaporwave, Caderno, Gótico, Rebelde, Lo-fi, Gamer Girl, Sakura, Mensageiro 2005 e Aero Extremo.
 Releituras do clima de cada jogo, sem personagens, logos ou marcas.
 
 ## Privacidade

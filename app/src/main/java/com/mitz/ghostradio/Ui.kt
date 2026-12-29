@@ -37,6 +37,7 @@ class BoxDrawable(
     private val barColor: Int = 0,
     private val shadow: Float = 0f,
     private val shadowColor: Int = 0,
+    private val gloss: Boolean = false,
 ) : Drawable() {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -67,6 +68,17 @@ class BoxDrawable(
         p.style = Paint.Style.FILL; p.color = fill
         val path = shape(b)
         c.drawPath(path, p)
+        if (gloss) {
+            // Brilho de vidro na metade de cima (o "lustre" do Frutiger Aero).
+            c.save(); c.clipPath(path)
+            p.shader = LinearGradient(0f, b.top, 0f, b.top + b.height() * 0.55f,
+                0xB3FFFFFF.toInt(), 0x14FFFFFF, Shader.TileMode.CLAMP)
+            val inset = minOf(b.width(), b.height()) * 0.06f
+            c.drawRoundRect(RectF(b.left + inset, b.top + inset * 0.6f, b.right - inset, b.top + b.height() * 0.52f),
+                radius, radius, p)
+            p.shader = null
+            c.restore()
+        }
         if (barLeft > 0f || barRight > 0f) {
             c.save(); c.clipPath(path)
             p.color = barColor
@@ -145,6 +157,67 @@ class BgDrawable(private val t: GTheme, private val density: Float) : Drawable()
                 }
                 // faixa de grama no topo
                 p.color = 0xFF5A9A2E.toInt(); c.drawRect(0f, 0f, w, 6 * density, p)
+            }
+            BgStyle.SPARKLE -> {
+                p.shader = LinearGradient(0f, 0f, 0f, h, t.bg, t.bg2, Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, w, h, p); p.shader = null
+                val rnd = java.util.Random(7)
+                for (i in 0 until 26) {
+                    val x = rnd.nextFloat() * w; val y = rnd.nextFloat() * h
+                    val s = (8 + rnd.nextInt(12)) * density
+                    p.color = if (i % 3 == 0) 0x55FFFFFF else 0x33FF5FAF
+                    if (i % 2 == 0) heart(c, x, y, s, p) else star(c, x, y, s * 0.6f, p)
+                }
+            }
+            BgStyle.SAKURA -> {
+                p.shader = LinearGradient(0f, 0f, 0f, h, t.bg, t.bg2, Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, w, h, p); p.shader = null
+                val rnd = java.util.Random(11)
+                for (i in 0 until 30) {
+                    val x = rnd.nextFloat() * w; val y = rnd.nextFloat() * h
+                    val s = (6 + rnd.nextInt(8)) * density
+                    p.color = if (i % 2 == 0) 0x66F48FB1 else 0x44FFFFFF
+                    c.save(); c.rotate(rnd.nextFloat() * 180f, x, y)
+                    c.drawOval(x - s, y - s * 0.55f, x + s, y + s * 0.55f, p)
+                    c.restore()
+                }
+            }
+            BgStyle.MESSENGER -> {
+                p.shader = LinearGradient(0f, 0f, 0f, h,
+                    intArrayOf(0xFFD7E8FA.toInt(), 0xFFF2F7FD.toInt(), 0xFFE3EEF9.toInt()), null, Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, w, h, p); p.shader = null
+            }
+            BgStyle.AQUA -> {
+                // céu, sol com brilho, água com raios de luz e muitas bolhas
+                val sea = h * 0.38f
+                p.shader = LinearGradient(0f, 0f, 0f, sea, 0xFF3FA9F5.toInt(), 0xFFBFE8FF.toInt(), Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, w, sea, p)
+                p.shader = android.graphics.RadialGradient(w * 0.82f, h * 0.08f, w * 0.45f,
+                    intArrayOf(0xCCFFFFFF.toInt(), 0x33FFF9C4, 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+                c.drawRect(0f, 0f, w, sea, p)
+                p.shader = LinearGradient(0f, sea, 0f, h, intArrayOf(0xFF4FD1E8.toInt(), 0xFF1593C9.toInt(), 0xFF0A5E8F.toInt()),
+                    null, Shader.TileMode.CLAMP)
+                c.drawRect(0f, sea, w, h, p)
+                p.shader = null
+                p.color = 0x22FFFFFF
+                for (i in 0 until 5) {
+                    val x = w * (0.1f + i * 0.2f)
+                    val path = android.graphics.Path()
+                    path.moveTo(x, sea); path.lineTo(x + w * 0.06f, sea); path.lineTo(x + w * 0.16f, h); path.lineTo(x + w * 0.04f, h); path.close()
+                    c.drawPath(path, p)
+                }
+                p.color = 0xCCFFFFFF.toInt(); p.strokeWidth = 2 * density
+                var x = 0f; val wave = 10 * density
+                while (x < w) { c.drawLine(x, sea + (if ((x / wave).toInt() % 2 == 0) 0f else 2 * density), x + wave, sea, p); x += wave }
+                val rnd = java.util.Random(3)
+                for (i in 0 until 22) {
+                    val bx = rnd.nextFloat() * w; val by = sea + rnd.nextFloat() * (h - sea)
+                    val r = (4 + rnd.nextInt(18)) * density
+                    p.shader = android.graphics.RadialGradient(bx - r * 0.35f, by - r * 0.35f, r * 1.2f,
+                        intArrayOf(0xCCFFFFFF.toInt(), 0x22FFFFFF, 0x55FFFFFF), floatArrayOf(0f, 0.7f, 1f), Shader.TileMode.CLAMP)
+                    c.drawCircle(bx, by, r, p)
+                }
+                p.shader = null
             }
             BgStyle.SUNSET -> {
                 // céu roxo, sol listrado e chão de grade neon
@@ -262,6 +335,13 @@ class MeterView(ctx: Context, private val t: GTheme) : View(ctx) {
                     c.drawRect(d + i * sw + d, h * 0.2f + 2 * d, d + (i + 1) * sw, h * 0.8f - 2 * d, p)
                 }
             }
+            MeterStyle.HEARTS -> {
+                val n = 5; val s = 12 * d; val gap = 3 * d
+                for (i in 0 until n) {
+                    p.color = if (i < (level * n).roundToInt()) t.meterOn else t.meterOff
+                    heart(c, i * (s + gap) + s / 2, h / 2, s, p)
+                }
+            }
             MeterStyle.PIXELS -> {
                 val n = 5; val s = 10 * d; val gap = 2 * d
                 for (i in 0 until n) {
@@ -361,4 +441,23 @@ class WallDrawable(private val bmp: Bitmap, private val tint: Int) : Drawable() 
     override fun setColorFilter(cf: ColorFilter?) {}
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.OPAQUE
+}
+
+/** Coraçãozinho centrado em (cx, cy), com largura s. */
+fun heart(c: Canvas, cx: Float, cy: Float, s: Float, p: Paint) {
+    val path = Path()
+    val top = cy - s * 0.3f
+    path.moveTo(cx, cy + s * 0.45f)
+    path.cubicTo(cx - s * 0.7f, cy, cx - s * 0.55f, top - s * 0.35f, cx, top)
+    path.cubicTo(cx + s * 0.55f, top - s * 0.35f, cx + s * 0.7f, cy, cx, cy + s * 0.45f)
+    path.close()
+    c.drawPath(path, p)
+}
+
+/** Estrelinha de 4 pontas (brilho). */
+fun star(c: Canvas, cx: Float, cy: Float, r: Float, p: Paint) {
+    val path = Path()
+    path.moveTo(cx, cy - r); path.quadTo(cx, cy, cx + r, cy); path.quadTo(cx, cy, cx, cy + r)
+    path.quadTo(cx, cy, cx - r, cy); path.quadTo(cx, cy, cx, cy - r); path.close()
+    c.drawPath(path, p)
 }

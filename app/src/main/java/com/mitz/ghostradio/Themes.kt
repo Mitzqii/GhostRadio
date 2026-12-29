@@ -4,8 +4,8 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 
-enum class MeterStyle { BARS, BAR, SEGMENTS, TEXT, PIXELS }
-enum class BgStyle { PLAIN, SCANLINES, CHECKER, SKY, STRIPES, DESKTOP, SUNSET, PAPER, VAPOR, REBEL }
+enum class MeterStyle { BARS, BAR, SEGMENTS, TEXT, PIXELS, HEARTS }
+enum class BgStyle { PLAIN, SCANLINES, CHECKER, SKY, STRIPES, DESKTOP, SUNSET, PAPER, VAPOR, REBEL, SPARKLE, SAKURA, MESSENGER, AQUA }
 enum class AvatarShape { HEX, CIRCLE, SQUARE }
 
 /**
@@ -91,6 +91,7 @@ data class GTheme(
     val meterOff: Int,
     val avatarShape: AvatarShape = AvatarShape.CIRCLE,
     val title: String = "GHOST RADIO",
+    val gloss: Boolean = false,      // brilho de vidro nos balões e botões
 ) {
     fun typeface(ctx: Context): Typeface {
         val base = if (font != 0) ctx.resources.getFont(font) else Typeface.SANS_SERIF
@@ -115,6 +116,10 @@ object Themes {
     const val GOTHIC = "gotico"
     const val REBEL = "rebelde"
     const val LOFI = "lofi"
+    const val GAMERGIRL = "gamergirl"
+    const val SAKURA = "sakura"
+    const val MSN = "mensageiro"
+    const val AERO2 = "aeroextremo"
 
     private fun c(hex: Long) = hex.toInt()
 
@@ -360,6 +365,74 @@ object Themes {
                 sendLabel = "➜", sendFill = c(0xFFE0A96D), sendText = c(0xFF2B2420), sendRadius = 20,
                 meter = MeterStyle.BAR, meterOn = c(0xFFE0A96D), meterOff = c(0xFF5A4A3E),
                 avatarShape = AvatarShape.CIRCLE, title = "ghost radio ☕",
+            ),
+            // ---------------- v1.4: os fofinhos ----------------
+            GTheme(
+                id = GAMERGIRL, name = "Gamer Girl ♡",
+                bg = c(0xFFFFE4F2), bgStyle = BgStyle.SPARKLE, bg2 = c(0xFFE9D5FF),
+                panel = c(0xFFFF8FC8), panelText = Color.WHITE, panelSub = c(0xFFFFF0F8),
+                panelRadius = 20, panelMargin = 10,
+                text = c(0xFF6A2C5A), sub = c(0xFFA0688E), accent = c(0xFFFF5FAF),
+                inFill = Color.WHITE, inText = c(0xFF6A2C5A), inStroke = c(0xFFFFB3D9), inStrokeW = 2,
+                outFill = c(0xFFB98CFF), outText = Color.WHITE, outStroke = Color.WHITE, outStrokeW = 2,
+                radius = 18, gloss = true, font = R.font.pixelify, textSize = 16f, labelSize = 11f,
+                timeOutColor = c(0xFFF5EBFF), typing = { "$it tá digitando ♡" }, sysColor = c(0xFFB0588E),
+                inputFill = Color.WHITE, inputText = c(0xFF6A2C5A), inputHint = c(0xFFD49ABF),
+                inputStroke = c(0xFFFF8FC8), inputStrokeW = 2, inputRadius = 22, hint = "digita aqui ♡",
+                sendLabel = "♡", sendFill = c(0xFFFF5FAF), sendText = Color.WHITE, sendRadius = 24,
+                meter = MeterStyle.HEARTS, meterOn = Color.WHITE, meterOff = c(0x66FFFFFF),
+                avatarShape = AvatarShape.CIRCLE, title = "♡ ghost radio ♡",
+            ),
+            GTheme(
+                id = SAKURA, name = "Sakura 🌸",
+                bg = c(0xFFFFF1F5), bgStyle = BgStyle.SAKURA, bg2 = c(0xFFFFDDE8),
+                panel = c(0xEEFFFFFF), panelText = c(0xFF8A3B5C), panelSub = c(0xFFE0709A),
+                panelRadius = 22, panelMargin = 10,
+                text = c(0xFF6B3A4E), sub = c(0xFFB07A90), accent = c(0xFFF48FB1),
+                inFill = Color.WHITE, inText = c(0xFF6B3A4E), inStroke = c(0xFFF8C8D8), inStrokeW = 1,
+                outFill = c(0xFFF48FB1), outText = Color.WHITE,
+                radius = 20, textSize = 15f, timeOutColor = c(0xFFFFE6EE),
+                typing = { "$it está digitando 🌸" }, sysColor = c(0xFFC0708E),
+                inputFill = Color.WHITE, inputText = c(0xFF6B3A4E), inputHint = c(0xFFD8A8BA),
+                inputStroke = c(0xFFF8C8D8), inputRadius = 22, hint = "escreve com carinho...",
+                sendLabel = "🌸", sendFill = c(0xFFF48FB1), sendText = Color.WHITE, sendRadius = 24,
+                meter = MeterStyle.HEARTS, meterOn = c(0xFFF48FB1), meterOff = c(0xFFFADADD),
+                avatarShape = AvatarShape.CIRCLE, title = "ghost radio 🌸",
+            ),
+            GTheme(
+                id = MSN, name = "Mensageiro 2005",
+                bg = c(0xFFE3EEF9), bgStyle = BgStyle.MESSENGER,
+                panel = c(0xFFCFE3F7), panelText = c(0xFF1C3F6E), panelSub = c(0xFF2E8B57), panelLine = c(0xFF8FB5E0),
+                chatFill = Color.WHITE,
+                text = Color.BLACK, sub = c(0xFF5A6E86), accent = c(0xFF2C5F9E),
+                inFill = Color.TRANSPARENT, inText = c(0xFF1A1A1A), outFill = Color.TRANSPARENT, outText = c(0xFF1A1A1A),
+                radius = 0, fullWidthIn = true, bubblePad = 3, textSize = 15f, labelSize = 13f,
+                labelIn = { n, _ -> "$n diz:" }, labelOut = { n, _ -> "$n diz:" },
+                labelInColor = c(0xFF6A6A6A), labelOutColor = c(0xFF6A6A6A),
+                showTime = false, typing = { "$it está digitando uma mensagem." }, sysColor = c(0xFF2C5F9E),
+                inputFill = Color.WHITE, inputText = Color.BLACK, inputHint = c(0xFF9AAABB),
+                inputStroke = c(0xFF8FB5E0), inputRadius = 4, hint = "Digite uma mensagem...",
+                sendLabel = "Enviar", sendFill = c(0xFFEAF3FD), sendText = c(0xFF1C3F6E),
+                sendStroke = c(0xFF6A9BD1), sendRadius = 4,
+                meter = MeterStyle.SEGMENTS, meterOn = c(0xFF3C9A3C), meterOff = Color.WHITE,
+                avatarShape = AvatarShape.SQUARE, title = "Ghost Radio Messenger",
+            ),
+            GTheme(
+                id = AERO2, name = "Aero Extremo ✦",
+                bg = c(0xFF3FA9F5), bgStyle = BgStyle.AQUA,
+                panel = c(0xCCFFFFFF), panelText = c(0xFF08324F), panelSub = c(0xFF1E8C1E),
+                panelRadius = 26, panelMargin = 12,
+                text = c(0xFF08324F), sub = c(0xFFE8F8FF), accent = c(0xFF0E7CC2),
+                inFill = c(0xE6FFFFFF), inText = c(0xFF08324F), inStroke = Color.WHITE, inStrokeW = 2,
+                outFill = c(0xFF1590DA), outText = Color.WHITE, outStroke = c(0xFFBFF0FF), outStrokeW = 2,
+                radius = 22, gloss = true, textSize = 15f, fontBold = true, labelSize = 11f,
+                timeInColor = c(0xFF4A7A9A), timeOutColor = c(0xFFD6F1FF), sysColor = Color.WHITE,
+                typing = { "$it está digitando..." },
+                inputFill = Color.TRANSPARENT, inputText = c(0xFF08324F), inputHint = c(0xFF5E8AA8),
+                inputRadius = 26, hint = "Escreva uma mensagem...",
+                sendLabel = "➜", sendFill = c(0xFF3CC21E), sendText = Color.WHITE, sendRadius = 26,
+                meter = MeterStyle.BAR, meterOn = c(0xFF4CD137), meterOff = c(0x330A3550),
+                avatarShape = AvatarShape.CIRCLE, title = "Ghost Radio ✦",
             ),
         )
     }

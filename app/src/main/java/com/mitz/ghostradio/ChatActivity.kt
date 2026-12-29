@@ -195,7 +195,7 @@ class ChatActivity : Activity() {
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             minHeight = dp(48)
         }
-        if (t.id == Themes.AERO) input.background = null
+        if (t.id == Themes.AERO || t.id == Themes.AERO2) input.background = null
         bar.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
         send = button(t, t.sendLabel) { doSend(false) }.apply {
             contentDescription = "Enviar (segure pra caprichar)"
@@ -321,11 +321,12 @@ class ChatActivity : Activity() {
     }
 
     private fun menu() {
-        val opts = arrayOf(if (c.isGroup) "Editar grupo" else "Editar contato", "Tentar de novo (resposta)", "Limpar conversa")
+        val opts = arrayOf(if (c.isGroup) "Editar grupo" else "Editar contato", "Tentar de novo (resposta)", "Limpar conversa", "Chamar atenção 📳")
         AlertDialog.Builder(this).setItems(opts) { _, which ->
             when (which) {
                 0 -> openEditor()
                 1 -> retryLast()
+                3 -> nudge()
                 2 -> AlertDialog.Builder(this)
                     .setMessage("Apagar toda a conversa com ${c.name}? O resumo também é apagado. As configurações da personagem ficam.")
                     .setPositiveButton("Apagar") { _, _ ->
@@ -336,6 +337,18 @@ class ChatActivity : Activity() {
                     .setNegativeButton("Cancelar", null).show()
             }
         }.show()
+    }
+
+    /** Chamar atenção, igual ao messenger antigo: a tela treme e ela reage. */
+    private fun nudge() {
+        if (typing || chatAsleep()) return
+        val root = window.decorView
+        android.animation.ObjectAnimator.ofFloat(root, "translationX", 0f, 25f, -25f, 20f, -20f, 12f, -12f, 5f, 0f)
+            .setDuration(600).start()
+        db.addMsg(c.id, "user", "chamou a atenção", kind = "nudge")
+        if (!c.isGroup) db.contact(c.id)?.let { Proactive.reschedule(this, it) }
+        reload()
+        ask(false)
     }
 
     /** Apaga as respostas depois da tua última mensagem e pede de novo. */
@@ -483,6 +496,8 @@ class ChatActivity : Activity() {
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             if (position >= msgs.size) return typingView()
             val m = msgs[position]
+            if (m.kind == "nudge") return sysView(Msg(m.id, m.contactId, "sys",
+                (if (m.role == "user") "Você" else c.name) + " chamou a atenção 📳", m.ts))
             return if (m.role == "sys") sysView(m) else bubble(m)
         }
     }
@@ -551,6 +566,7 @@ class ChatActivity : Activity() {
                 barRight = if (out) dpf(t.outBar.toFloat()) else 0f,
                 barColor = if (out) t.outBarColor else t.inBarColor,
                 shadow = dpf(t.shadow.toFloat()), shadowColor = t.shadowColor,
+                gloss = t.gloss && (if (out) t.outFill else t.inFill) != Color.TRANSPARENT,
             )
             if (t.shadow > 0) setPadding(paddingLeft, paddingTop, paddingRight + dp(t.shadow), paddingBottom + dp(t.shadow))
             isLongClickable = true
