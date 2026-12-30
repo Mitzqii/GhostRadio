@@ -86,6 +86,7 @@ object Proactive {
                 if (c.spontNext == 0L || now < c.spontNext) return@filter false
                 // Ela vai ficando brava no vácuo; depois de 6 rodadas desiste e espera tu responder.
                 if (brain.unansweredRounds(c.id) >= 6) { reschedule(ctx, c); return@filter false }
+                if (MoodEngine.blockedUntil(db.messages(c.id)) > 0) { reschedule(ctx, c); return@filter false }
                 true
             }.shuffled()
 

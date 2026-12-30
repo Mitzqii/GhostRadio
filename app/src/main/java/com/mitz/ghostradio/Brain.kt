@@ -149,7 +149,13 @@ class Brain(private val ctx: Context) {
             else -> forceHigh || autoHigh(userText, notes.isNotEmpty())
         }
 
-        lastUser?.let { lu -> angerNote(unansweredRounds(c.id, lu.id), replied = true)?.let { notes.add(it) } }
+        lastUser?.let { lu ->
+            val before = db.messages(c.id).filter { it.id < lu.id }
+            val (start, rounds) = MoodEngine.vacuoStart(before)
+            if (start != 0L && rounds >= 3 && lu.ts - start >= MoodEngine.BLOCK_AFTER) {
+                notes.add("Você tinha BLOQUEADO ${prefs.userName} por ter ficado dias no vácuo, e só desbloqueou agora. Esta é a primeira mensagem depois disso: reaja do seu jeito (mágoa, orgulho, cobrança, alívio escondido).")
+            } else angerNote(unansweredRounds(c.id, lu.id), replied = true)?.let { notes.add(it) }
+        }
         burstNote()?.let { notes.add(it) }
         if (prefs.moodAffects) notes.add(MoodEngine.compute(db.messages(c.id)).asNote())
         val system = buildSystem(c, notes, small = active == Engines.GROQ)

@@ -22,6 +22,9 @@ Um "WhatsApp" de personagens com IA. Cada contato é uma personagem com personal
 - Respostas com parágrafos viram vários balões.
 - Limite por minuto ("chiado no sinal"): o app espera e tenta de novo sozinho uma vez.
 
+## Novidades da 1.6.1
+- **Bloqueio**: depois de uns 3 dias de vácuo (com pelo menos 3 rodadas de mensagens dela sem resposta), ela te bloqueia: não dá pra mandar nada e aparece "🚫 te bloqueou". Ela desbloqueia sozinha depois de uns 2 dias e, quando tu falar com ela, reage ao que aconteceu.
+
 ## Novidades da 1.6
 - **Humor ⚠️**: no topo da conversa, o ícone abre o estado da personagem: Stress, Sofrimento, Saudade, Felicidade, Sanidade e Afinidade. É calculado pelo app a partir do histórico (vácuos, respostas rápidas, dias de conversa). O ícone fica aceso quando algo preocupa. Nos Ajustes dá pra escolher se o humor só aparece ou se também influencia o jeito dela falar.
 

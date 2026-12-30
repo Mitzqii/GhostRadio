@@ -177,6 +177,7 @@ class MainActivity : Activity() {
             val speaker = if (last != null && last.role == "ai" && last.speaker != 0L) db.contact(last.speaker)?.name else null
             val preview = when {
                 c.isGroup && last == null -> "grupo · " + c.memberIds().mapNotNull { db.contact(it)?.name }.joinToString(", ")
+                !c.isGroup && MoodEngine.blockedUntil(db.messages(c.id)) > 0 -> "🚫 te bloqueou"
                 !c.isGroup && brain.isAsleep(c) -> "💤 dormindo · volta às ${Prefs.resetTimeLocal()}"
                 speaker != null && last != null -> "$speaker: " + if (last.kind == "sticker") "[figurinha]" else last.text
                 last == null -> c.status.ifBlank { "nova frequência" }

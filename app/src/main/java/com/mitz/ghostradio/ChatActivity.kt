@@ -230,7 +230,7 @@ class ChatActivity : Activity() {
     /** Conversa travada: personagem dormindo, ou grupo com todo mundo dormindo. */
     private fun chatAsleep(): Boolean =
         if (c.isGroup) members().let { m -> m.isNotEmpty() && m.all { brain.isAsleep(it) || brain.activeEngine(it) == null } }
-        else brain.isAsleep(c)
+        else brain.isAsleep(c) || MoodEngine.blockedUntil(db.messages(c.id)) > 0
 
     private fun refreshStatus() {
         if (c.isGroup) {
@@ -254,6 +254,14 @@ class ChatActivity : Activity() {
             val alarming = MoodEngine.compute(msgs).alarming
             icon.alpha = if (alarming) 1f else 0.45f
             icon.contentDescription = if (alarming) "Humor da personagem: atenção" else "Humor da personagem"
+        }
+        if (MoodEngine.blockedUntil(msgs) > 0) {
+            status.text = t.fmt("🚫 ${c.name} te bloqueou")
+            meter.level = 0f
+            input.isEnabled = false; send.isEnabled = false; send.alpha = 0.5f
+            input.setText("")
+            input.hint = t.fmt("Você não pode enviar mensagens pra ${c.name}")
+            return
         }
         val asleep = brain.isAsleep(c)
         val active = brain.activeEngine(c)
@@ -372,6 +380,11 @@ class ChatActivity : Activity() {
         val panelText = t.panelText
         col.addView(tv(t, t.fmt("Estado de ${c.name}"), size = t.textSize, color = panelText, bold = true)
             .apply { setPadding(0, 0, 0, dp(10)) })
+        if (MoodEngine.blockedUntil(db.messages(c.id)) > 0) {
+            col.addView(tv(t, "🚫 Bloqueada: dias de vácuo foram demais. Ela desbloqueia quando esfriar a cabeça.",
+                size = (t.textSize * 0.85f).coerceIn(9f, 15f), color = 0xFFFF4D4D.toInt(), bold = true)
+                .apply { setPadding(0, 0, 0, dp(10)) })
+        }
         rows.forEach { (name, v, help) ->
             val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             head.addView(tv(t, t.fmt(name), size = (t.textSize * 0.85f).coerceIn(9f, 15f), color = panelText),

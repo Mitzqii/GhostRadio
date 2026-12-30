@@ -29,6 +29,27 @@ data class Mood(
 object MoodEngine {
     private fun day(ts: Long): LocalDate = Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()).toLocalDate()
 
+    const val BLOCK_AFTER = 3 * 86_400_000L      // 3 dias de vácuo...
+    const val BLOCK_FOR = 2 * 86_400_000L        // ...e ela te bloqueia por uns 2 dias
+
+    /** Começo do vácuo atual (rodadas de espontâneas sem resposta no fim da conversa), ou 0. */
+    fun vacuoStart(msgs: List<Msg>): Pair<Long, Int> {
+        val tail = msgs.filter { it.role != "sys" }.reversed().takeWhile { it.role == "ai" && it.kind == "spont" }
+        if (tail.isEmpty()) return 0L to 0
+        var rounds = 1
+        for (i in 1 until tail.size) if (tail[i - 1].ts - tail[i].ts > 3 * 60_000) rounds++
+        return tail.last().ts to rounds
+    }
+
+    /** Se ela te bloqueou agora: devolve até quando (ou 0 se não está bloqueada). */
+    fun blockedUntil(msgs: List<Msg>, now: Long = System.currentTimeMillis()): Long {
+        val (start, rounds) = vacuoStart(msgs)
+        if (start == 0L || rounds < 3) return 0L
+        val from = start + BLOCK_AFTER
+        val until = from + BLOCK_FOR
+        return if (now in from until until) until else 0L
+    }
+
     fun compute(msgs: List<Msg>, now: Long = System.currentTimeMillis()): Mood {
         var stress = 0.0; var suffering = 0.0; var longing = 0.0
         var happiness = 30.0; var sanity = 100.0
