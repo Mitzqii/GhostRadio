@@ -22,6 +22,9 @@ Um "WhatsApp" de personagens com IA. Cada contato é uma personagem com personal
 - Respostas com parágrafos viram vários balões.
 - Limite por minuto ("chiado no sinal"): o app espera e tenta de novo sozinho uma vez.
 
+## Novidades da 1.5
+- **Memória compartilhada**: no privado, a personagem lembra do que rolou nos grupos dela (resumo + últimas falas). No grupo, ela lembra da conversa particular contigo, mas trata como segredo dela: as outras não sabem, e ela só conta se fizer sentido.
+
 ## Novidades da 1.4
 - **Temas fofinhos**: Gamer Girl ♡ (rosa e lilás com corações e brilhos, sinal em coraçõezinhos), Sakura 🌸 (pétalas caindo), Mensageiro 2005 (vibe messenger antigo, "Fulana diz:") e Aero Extremo ✦ (céu, mar, bolhas e balões de vidro brilhante).
 - **Chamar atenção 📳**: no ⋮ da conversa. A tela treme e a personagem reage.

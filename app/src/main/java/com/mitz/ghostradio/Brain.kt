@@ -151,7 +151,7 @@ class Brain(private val ctx: Context) {
 
         lastUser?.let { lu -> angerNote(unansweredRounds(c.id, lu.id), replied = true)?.let { notes.add(it) } }
         burstNote()?.let { notes.add(it) }
-        val system = buildSystem(c, notes)
+        val system = buildSystem(c, notes, small = active == Engines.GROQ)
         var reply = Engines.ask(prefs, active, system, turns, high = high)
         var engineUsed = active
         // Servidor lotado (erro 5xx): em vez de travar a cena, ela fala pelo outro motor desta vez.
@@ -275,7 +275,8 @@ class Brain(private val ctx: Context) {
                 Contact.DEPTH_MEDIUM -> forceHigh
                 else -> forceHigh || autoHigh(userText, notes.isNotEmpty())
             }
-            val system = buildSystem(r, notes + groupNote + listOfNotNull(burstNote()), chat = db.contact(g.id) ?: g)
+            val system = buildSystem(r, notes + groupNote + listOfNotNull(burstNote()), chat = db.contact(g.id) ?: g,
+                small = active == Engines.GROQ)
             var reply = Engines.ask(prefs, active, system, turns, high = high)
             var used = active
             if (reply is Reply.Busy && reply.overloaded) {
@@ -329,7 +330,7 @@ class Brain(private val ctx: Context) {
             "Seja natural. Pode mandar de 1 a 3 mensagens curtas seguidas, como gente digitando, separadas por uma linha em branco. " +
             "Nunca diga que é uma mensagem espontânea.)"))
 
-        val reply = Engines.ask(prefs, active, buildSystem(c, listOfNotNull(angerNote(unansweredRounds(c.id), replied = false))), turns, high = false)
+        val reply = Engines.ask(prefs, active, buildSystem(c, listOfNotNull(angerNote(unansweredRounds(c.id), replied = false)), small = active == Engines.GROQ), turns, high = false)
         return when (reply) {
             is Reply.Ok -> {
                 prefs.countUse(active)
@@ -354,7 +355,41 @@ class Brain(private val ctx: Context) {
         return specialMoment || text.length > 160 || (text.contains('?') && words > 6) || text.trimStart().startsWith("*")
     }
 
-    private fun buildSystem(c: Contact, notes: List<String>, chat: Contact = c): String {
+    /** As últimas falas de uma conversa, em texto corrido, cortadas num tamanho máximo. */
+    private fun recentTranscript(chat: Contact, count: Int, maxChars: Int): String {
+        val lines = db.messages(chat.id).filter { it.role != "sys" }.takeLast(count)
+            .map { "${speakerName(it, chat)}: ${asText(it, chat)}" }
+        var out = lines.joinToString("\n")
+        if (out.length > maxChars) out = "…" + out.takeLast(maxChars)
+        return out
+    }
+
+    /**
+     * Memória compartilhada: no privado ela lembra do que rolou nos grupos dela;
+     * no grupo ela lembra da conversa particular contigo (e só ela sabe disso).
+     */
+    private fun sharedMemory(c: Contact, chat: Contact, small: Boolean): String {
+        val sb = StringBuilder()
+        val perChat = if (small) 700 else 2200
+        if (!chat.isGroup) {
+            val groups = db.contacts().filter { it.isGroup && c.id in it.memberIds() && db.lastMsg(it.id) != null }.take(3)
+            for (g in groups) {
+                val others = g.memberIds().filter { it != c.id }.mapNotNull { db.contact(it)?.name }.joinToString(", ")
+                sb.append("# O que rolou no grupo \"${g.name}\" (com ${prefs.userName}${if (others.isNotBlank()) " e $others" else ""})\n")
+                if (g.summary.isNotBlank()) sb.append(g.summary.take(perChat)).append("\n")
+                sb.append("Últimas falas:\n").append(recentTranscript(g, if (small) 6 else 12, perChat)).append("\n\n")
+            }
+            if (groups.isNotEmpty()) sb.append("Você lembra disso tudo e pode comentar com ${prefs.userName} aqui no privado, se fizer sentido.\n\n")
+        } else if (db.lastMsg(c.id) != null) {
+            sb.append("# Sua conversa particular com ${prefs.userName} (só você sabe disso; o resto do grupo não viu)\n")
+            if (c.summary.isNotBlank()) sb.append(c.summary.take(perChat)).append("\n")
+            sb.append("Últimas falas no privado:\n").append(recentTranscript(c, if (small) 6 else 12, perChat)).append("\n")
+            sb.append("Use isso como lembrança sua. Só revele coisas do privado no grupo se fizer sentido pra sua personagem.\n\n")
+        }
+        return sb.toString()
+    }
+
+    private fun buildSystem(c: Contact, notes: List<String>, chat: Contact = c, small: Boolean = false): String {
         val now = SimpleDateFormat("EEEE, dd/MM/yyyy, HH:mm", Locale("pt", "BR")).format(Date())
         val sb = StringBuilder()
         sb.append("Você é ${c.name}. Fale SEMPRE como ${c.name}, em português do Brasil, de forma natural e humana, como numa conversa de mensagens. ")
@@ -366,6 +401,7 @@ class Brain(private val ctx: Context) {
         sb.append("\n")
         if (chat.summary.isNotBlank()) sb.append(if (chat.isGroup) "# O que já aconteceu no grupo (resumo)\n" else "# O que já aconteceu entre vocês (resumo)\n")
             .append(chat.summary).append("\n\n")
+        sb.append(sharedMemory(c, chat, small))
         sb.append("# Estilo\nIsto é um roleplay por mensagens de celular (texting). Texto entre *asteriscos* é ação, gesto ou narração " +
             "(ex.: *revira os olhos*): entenda assim quando ${prefs.userName} usar, e use também quando combinar com a cena, sem exagerar. ")
         sb.append("Respostas ${prefs.replyStyle}. Sempre termine as frases; nunca pare no meio de uma ideia. ")
