@@ -42,6 +42,7 @@ class ChatActivity : Activity() {
     private lateinit var send: TextView
     private lateinit var status: TextView
     private lateinit var meter: MeterView
+    private var moodIcon: TextView? = null
     private val adapter = MsgAdapter()
     private var msgs: List<Msg> = emptyList()
     private var typing = false
@@ -142,6 +143,14 @@ class ChatActivity : Activity() {
         status = tv(t, "", size = t.labelSize.coerceAtLeast(10f), color = t.panelSub).apply { maxLines = 1 }
         names.addView(status)
         header.addView(names, LinearLayout.LayoutParams(0, -2, 1f))
+        if (!c.isGroup) {
+            moodIcon = tv(t, "⚠️", size = 20f, color = t.panelText).apply {
+                gravity = Gravity.CENTER; minWidth = dp(40); minHeight = dp(44)
+                contentDescription = "Humor da personagem"
+                setOnClickListener { showMood() }
+            }
+            header.addView(moodIcon)
+        }
         meter = MeterView(this, t)
         header.addView(meter)
         header.addView(tv(t, "⋮", size = 22f, color = t.panelText).apply {
@@ -241,6 +250,11 @@ class ChatActivity : Activity() {
             input.hint = if (asleep) t.fmt("o grupo volta às ${Prefs.resetTimeLocal()}") else t.hint
             return
         }
+        moodIcon?.let { icon ->
+            val alarming = MoodEngine.compute(msgs).alarming
+            icon.alpha = if (alarming) 1f else 0.45f
+            icon.contentDescription = if (alarming) "Humor da personagem: atenção" else "Humor da personagem"
+        }
         val asleep = brain.isAsleep(c)
         val active = brain.activeEngine(c)
         val txt = when {
@@ -337,6 +351,58 @@ class ChatActivity : Activity() {
                     .setNegativeButton("Cancelar", null).show()
             }
         }.show()
+    }
+
+    /** O painelzinho de humor: barras calculadas a partir do histórico. */
+    private fun showMood() {
+        val m = MoodEngine.compute(db.messages(c.id))
+        val rows = listOf(
+            Triple("Stress", m.stress, "sobe com cada vácuo"),
+            Triple("Sofrimento", m.suffering, "sobe depois de 5 vácuos seguidos"),
+            Triple("Saudade", m.longing, "sobe quando o vácuo passa de um dia"),
+            Triple("Felicidade", m.happiness, "resposta rápida e dia de muita conversa"),
+            Triple("Sanidade", m.sanity, "cai com stress e sofrimento; a felicidade recupera"),
+            Triple("Afinidade", m.affinity, "dias em que vocês conversaram"),
+        )
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(10))
+            background = BoxDrawable(t.panel.let { if (Color.alpha(it) < 200) t.bg else it }, t.accent, dpf(1.5f), dpf(t.panelRadius.coerceAtMost(16).toFloat()))
+        }
+        val panelText = t.panelText
+        col.addView(tv(t, t.fmt("Estado de ${c.name}"), size = t.textSize, color = panelText, bold = true)
+            .apply { setPadding(0, 0, 0, dp(10)) })
+        rows.forEach { (name, v, help) ->
+            val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            head.addView(tv(t, t.fmt(name), size = (t.textSize * 0.85f).coerceIn(9f, 15f), color = panelText),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            head.addView(tv(t, "$v%", size = (t.textSize * 0.85f).coerceIn(9f, 15f), color = panelText, bold = true))
+            col.addView(head)
+            val bad = (name == "Sanidade" || name == "Felicidade" || name == "Afinidade")
+            val color = when {
+                bad && v < 35 -> 0xFFFF4D4D.toInt()
+                !bad && v > 60 -> 0xFFFF4D4D.toInt()
+                else -> t.accent
+            }
+            col.addView(object : View(this) {
+                val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+                override fun onDraw(cv: android.graphics.Canvas) {
+                    p.color = (panelText and 0x00FFFFFF) or 0x33000000
+                    cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+                    p.color = color
+                    cv.drawRect(0f, 0f, width * v / 100f, height.toFloat(), p)
+                }
+            }.apply { contentDescription = "$name $v%" }, LinearLayout.LayoutParams(-1, dp(8)).apply { topMargin = dp(4) })
+            col.addView(tv(t, help, size = (t.labelSize).coerceIn(9f, 12f), color = (panelText and 0x00FFFFFF) or 0x99000000.toInt())
+                .apply { setPadding(0, dp(3), 0, dp(10)) })
+        }
+        val d = android.app.Dialog(this)
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        d.setContentView(col)
+        d.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
+        d.window?.setLayout((resources.displayMetrics.widthPixels * 0.86f).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+        col.setOnClickListener { d.dismiss() }
+        d.show()
     }
 
     /** Chamar atenção, igual ao messenger antigo: a tela treme e ela reage. */

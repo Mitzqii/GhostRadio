@@ -107,6 +107,12 @@ class SettingsActivity : Activity() {
         qRow.addView(quietB, LinearLayout.LayoutParams(0, -2, 1f))
         col.addView(qRow)
 
+        label("Humor das personagens", "O app calcula stress, saudade, felicidade etc. pelo histórico (o ⚠️ na conversa). Ligado, a personagem age de acordo.")
+        val moodChips = Chips(this, t, listOf("1" to "Influencia", "0" to "Só mostrar"), if (prefs.moodAffects) "1" else "0") {
+            prefs.moodAffects = it == "1"
+        }
+        col.addView(moodChips.view)
+
         label("Segundo plano", "A Samsung costuma \"colocar pra dormir\" apps em segundo plano. Libera aqui pra elas conseguirem te mandar mensagem.")
         col.addView(button(t, "Liberar bateria") {
             try {

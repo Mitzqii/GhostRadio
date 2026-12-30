@@ -151,6 +151,7 @@ class Brain(private val ctx: Context) {
 
         lastUser?.let { lu -> angerNote(unansweredRounds(c.id, lu.id), replied = true)?.let { notes.add(it) } }
         burstNote()?.let { notes.add(it) }
+        if (prefs.moodAffects) notes.add(MoodEngine.compute(db.messages(c.id)).asNote())
         val system = buildSystem(c, notes, small = active == Engines.GROQ)
         var reply = Engines.ask(prefs, active, system, turns, high = high)
         var engineUsed = active
@@ -330,7 +331,8 @@ class Brain(private val ctx: Context) {
             "Seja natural. Pode mandar de 1 a 3 mensagens curtas seguidas, como gente digitando, separadas por uma linha em branco. " +
             "Nunca diga que é uma mensagem espontânea.)"))
 
-        val reply = Engines.ask(prefs, active, buildSystem(c, listOfNotNull(angerNote(unansweredRounds(c.id), replied = false)), small = active == Engines.GROQ), turns, high = false)
+        val reply = Engines.ask(prefs, active, buildSystem(c, listOfNotNull(angerNote(unansweredRounds(c.id), replied = false),
+            if (prefs.moodAffects) MoodEngine.compute(db.messages(c.id)).asNote() else null), small = active == Engines.GROQ), turns, high = false)
         return when (reply) {
             is Reply.Ok -> {
                 prefs.countUse(active)

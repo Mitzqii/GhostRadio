@@ -90,6 +90,8 @@ class Prefs(ctx: Context) {
     var quietStart: Int get() = i("quiet_start", 23); set(v) = puti("quiet_start", v.coerceIn(0, 23))
     var quietEnd: Int get() = i("quiet_end", 8); set(v) = puti("quiet_end", v.coerceIn(0, 23))
     var wallpaper: String get() = s("wallpaper", ""); set(v) = put("wallpaper", v)
+    /** v1.6: o humor calculado pelo app influencia o jeito da personagem falar. */
+    var moodAffects: Boolean get() = p.getBoolean("mood_affects", true); set(v) = p.edit().putBoolean("mood_affects", v).apply()
 
     fun isQuietNow(): Boolean {
         val h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
